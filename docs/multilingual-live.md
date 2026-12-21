@@ -23,8 +23,8 @@ To go back to the original detector, run `python3 tools/live-voice.py enable --l
 Use the source on this branch. The release links in the upstream README and the existing ZIP under `packages/` contain stock XGO software. From a computer with Git and Python 3.11 or newer, run
 
 ```sh
-git clone --branch codex/multilingual-live --single-branch https://github.com/pablo-mano/xgoduck_runtime_arduino.git
-cd xgoduck_runtime_arduino
+git clone --branch codex/multilingual-live --single-branch https://github.com/pablo-mano/XGO-Duck-Voice-Int.git
+cd XGO-Duck-Voice-Int
 python3 tools/package-ai-app.py --output dist/xgo-live-0.3.10.zip
 ```
 
@@ -72,7 +72,11 @@ Say your wake phrase (default **Hey Ducky**), wait for the quack, and ask for on
 | Skręć w prawo | Turn right | Turn right in place |
 | Stój | Stop | Cancel voice motion |
 
-For Polish or automatic voice language, look for **Chodzenie i obracanie**. Duck must already be standing steadily. Use the cockpit to stand if classic actions are off. Each walking or turning command requests one 0.8 second movement. The controller accepts at most three of these in total per conversation. Start a new conversation to reset the count. Stop remains available with either switch on, even after the limit. Exact step counts, angles, distances and continuous movement are unsupported. The system instructions describe physical abilities and enabled controls separately, even with a custom personality.
+For Polish or automatic voice language, look for **Chodzenie i obracanie**. Duck must already be standing steadily. Use the cockpit to stand if classic actions are off. Ordinary commands request one 0.8 second movement. You can issue more commands in the same conversation once the previous movement ends.
+
+For continuous travel, say “Idź do przodu aż powiem stop”, “Obracaj się w lewo bez przerwy” or “Keep walking forward”. Use an explicit Polish or English continuous phrase. The controller stops on a stop command, loss of the session heartbeat or the 10 second safety timeout. It never resumes automatically. “Stop”, “stój” and “zatrzymaj się” can interrupt travel directly from the incoming transcript, before model delegation completes. Cloud transcription may be delayed or miss speech. Keep the cockpit Stop button within reach. Stop remains available with either switch on. Exact step counts, angles and distances are unsupported.
+
+The system instructions describe physical abilities and enabled controls separately, even with a custom personality.
 
 With voice movement enabled, GPT-Live uses [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=responses) to send requests to GPT-6 Luna. This can incur additional API charges. The model interprets natural speech and calls `duck_motion` with one of the enabled actions above. Only the action and a limited controller result are returned by the tool. With movement disabled at session start, no motion tools are registered.
 

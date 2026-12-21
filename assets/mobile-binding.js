@@ -156,9 +156,9 @@
       el.liveTravelState.textContent=unknown?'—':travel?(zh?'开启':'On'):offLabel;
       el.liveTravelSwitch.setAttribute('aria-checked',String(travel));
       el.liveTravelHint.textContent=zh?
-        '先站稳，清空周围。每次 0.8 秒，每段对话最多 3 次。可说“停止”。':
-        pl?'Kropka musi już stać na wolnej, równej podłodze. Każdy w pobliżu może wydać komendę. „Idź do przodu”, „cofnij się”, „obróć się w lewo” lub „w prawo”. Jeden ruch trwa 0,8 s. Do 3 ruchów na rozmowę. „Stop” działa poza limitem.':
-        'Stand first on a clear, level floor. Anyone nearby can trigger movement. Walk forward or back, turn left or right. One 0.8 s movement per request, up to 3 per conversation. Stop is always available.';
+        '先站稳，清空周围。短动作 0.8 秒。连续动作最长 10 秒，可说“停止”。请随时准备按下停止按钮。':
+        pl?'Kropka musi stać na wolnej, równej podłodze. Każdy w pobliżu może wydać komendę. „Idź do przodu” trwa 0,8 s. „Idź do przodu aż powiem stop” trwa do komendy „Stop” lub maks. 10 s. Miej pod ręką przycisk Stop.':
+        'Stand first on a clear, level floor. Anyone nearby can trigger movement. Short moves last 0.8 s. “Keep walking forward” runs until “Stop” or 10 s. Keep the Stop button within reach.';
       el.liveMotionSwitch.disabled=unknown||pending||off||(!armed&&snapshot.state!=='idle');
       el.liveMotionState.textContent=unknown?'—':armed?(zh?'开启':'On'):offLabel;
       el.liveMotionSwitch.setAttribute('aria-checked',String(armed));

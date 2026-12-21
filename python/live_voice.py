@@ -254,8 +254,12 @@ async def stream(ws, language, audio, idle, limit):
                 if pcm:
                     audio.play(pcm)
             elif kind in ("session.input_transcript.delta", "session.output_transcript.delta"):
-                if tools:
-                    tools.observe(event)
+                if tools and tools.observe(event) and travel:
+                    # The input transcript can arrive well before delegation.
+                    # Never interrupt unrelated poses or manual control here.
+                    stopped = await audio.preset("stop", travel_only=True)
+                    if stopped["status"] != "idle":
+                        print("[live-tool] transcript_stop", stopped["status"], flush=True)
                 # Audio can be continuous silence.
                 if event.get("delta", "").strip():
                     last_activity = time.monotonic()

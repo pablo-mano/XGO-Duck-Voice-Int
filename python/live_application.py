@@ -5,7 +5,7 @@ import json
 import time
 
 import live_voice as live
-from live_motion import controller_kind, permitted
+from live_motion import CONTINUOUS, controller_kind, permitted
 from local_ipc import request
 from audio_devices import CaptureGain, aec_playback_transform
 from voice_application import WAKE_CUE
@@ -131,18 +131,24 @@ class LiveApplication:
     def travel_enabled(self):
         return self.runtime.live_travel is True
 
-    async def preset(self, kind):
+    async def preset(self, kind, *, travel_only=False):
         session, issued = self._duck_session, time.monotonic()
+        if kind == "stop":
+            self._last_stop = issued
 
         def submit():
             with self.runtime.motion_lock:
+                if kind != "stop" and issued <= getattr(self, "_last_stop", 0.):
+                    return {"status": "cancelled"}
                 if not permitted(self, kind):
                     return {"status": "disabled"}
                 if (not self.connected or self._closing or session is None
                         or session != self._duck_session or not self.runtime.config.get()['enabled']):
                     return {"status": "session_ended"}
-                return request(self.runtime.motion_port, self.runtime.token, '/live-preset',
-                               dict(kind=kind, session=session, issued_at=issued), .6)
+                body = dict(kind=kind, session=session, issued_at=issued)
+                if travel_only:
+                    body['travel_only'] = True
+                return request(self.runtime.motion_port, self.runtime.token, '/live-preset', body, .6)
 
         try:
             result = await asyncio.to_thread(submit)
@@ -158,6 +164,10 @@ class LiveApplication:
 
         if result["status"] != "accepted":
             return dict(action=kind, status=result["status"])
+        if kind in CONTINUOUS:
+            # Let the model listen for stop immediately. The motion process
+            # owns the deadline and cancels on loss of the session heartbeat.
+            return dict(action=kind, status="started", max_seconds=result["duration_s"])
         # Release the submission lock while waiting so stop and revocation can interrupt.
         deadline = time.monotonic() + min(7., result["duration_s"] + 1.)
         while self.connected and session == self._duck_session and time.monotonic() < deadline:

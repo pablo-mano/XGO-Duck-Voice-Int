@@ -208,7 +208,7 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   live.window.DuckRemoteNotice.allow=()=>true;
   travel.click();await tick();assert.equal(travel.attributes['aria-checked'],'true');
   assert.equal(move.attributes['aria-checked'],'false');
-  assert.match(live.elements.liveTravelHint.textContent,/0,8 s.*3 ruchów/);
+  assert.match(live.elements.liveTravelHint.textContent,/0,8 s.*aż powiem stop.*10 s/);
   travel.click();await tick();assert.equal(travel.attributes['aria-checked'],'false');
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'true');
   assert.match(live.elements.liveMotionHint.textContent,/No name needed.*Możesz wstać/);

@@ -12,7 +12,16 @@ TRAVEL = {
     "turn_right": ("turn", (0., 0., -.5)),
 }
 TRAVEL_SECONDS = .8
-TRAVEL_LIMIT = 3
+# Use one bounded controller job, never a loop of renewed movement requests.
+CONTINUOUS_SECONDS = 10.
+CONTINUOUS = {name + "_until_stop": name for name in TRAVEL}
+UNTIL_STOP = re.compile(
+    r"\b(?:(?:aż|dopóki(?:\s+nie)?)\s+(?:powiem|usłyszysz|każę)[,:]?\s+(?:stop|stój|zatrzymać się)"
+    r"|(?:until|till)\s+(?:i\s+say|you\s+hear)\s+stop)\b", re.I)
+CONTINUOUS_WORDS = re.compile(
+    r"\b(?:ciągle|bez przerwy|bez zatrzymywania|w sposób ciągły|w trybie ciągłym|"
+    r"continuously|keep (?:walking|turning|going|moving)|nonstop|non-stop)\b", re.I)
+STOP_WORDS = re.compile(r"(?<!non-)\b(?:stop|stój|stoj|zatrzymaj|stań w miejscu|halt)\b", re.I)
 TOOL = "duck_motion"
 
 
@@ -20,6 +29,7 @@ def actions(motion, travel):
     allowed = list(PRESETS[:-1]) if motion else []
     if travel:
         allowed.extend(TRAVEL)
+        allowed.extend(CONTINUOUS)
     if allowed:
         allowed.append("stop")
     return allowed
@@ -30,6 +40,7 @@ def permitted(audio, action):
 
 
 def controller_kind(action):
+    action = CONTINUOUS.get(action, action)
     return TRAVEL[action][0] if action in TRAVEL else action
 
 
@@ -52,10 +63,15 @@ def physical_instructions(motion, travel):
 TRAVEL_RULES = (
     "Idź do przodu means walk_forward, cofnij się means walk_backward, "
     "obróć się w lewo means turn_left, skręć w prawo means turn_right. "
-    f"Each requires stable standing first. One short {TRAVEL_SECONDS:g} second movement per request, "
-    f"at most {TRAVEL_LIMIT} walks and turns combined per conversation. Stop is always exempt. "
-    "After the limit, ask for a new conversation. Never stand up automatically, chain or repeat "
-    "actions, or accept continuous motion, exact distances, angles or step counts. "
+    f"Require stable standing. Default to a {TRAVEL_SECONDS:g} second movement. There is no per-conversation quota. "
+    "Only for explicit continuous requests use the matching _until_stop action. "
+    "‘Idź do przodu aż powiem stop’ means walk_forward_until_stop. "
+    "‘Obracaj się w prawo bez przerwy’ means turn_right_until_stop. "
+    "‘Dopóki nie powiem stop’ means until I say stop, not an immediate stop. "
+    f"Continuous movement stops on stop, session loss or after {CONTINUOUS_SECONDS:g} seconds, whichever comes first. "
+    "Acknowledge starting briefly, listen for stop, never restart automatically. "
+    "If stop reports idle, motion is already stopped. Never stand automatically, chain actions, "
+    "or promise exact distances, angles or step counts. "
 )
 
 INSTRUCTIONS = (
@@ -104,6 +120,8 @@ class MotionTools:
         self.end_ms = None
         self.heard_at = 0.
         self.revision = 0
+        self.continuous_revision = None
+        self.stop_revision = None
         self.delegations = {}
         self.responses = {}
         self.sent = set()
@@ -122,11 +140,21 @@ class MotionTools:
                     self.turn = ""
                 self.answered = False
             text = event["delta"]
+            if (type(self.end_ms) is int and type(event.get("end_ms")) is int
+                    and event["end_ms"] - self.end_ms > 2200):
+                self.turn = ""
             self.turn = (self.turn + text)[:512]
             if any(c.isalnum() for c in text):
                 self.heard_at = time.monotonic()
                 self.end_ms = event.get("end_ms")
                 self.revision += 1
+                # Prioritize a spoken stop over a pending model call. A stop
+                # quoted as the end condition of a move is not a stop command.
+                spoken = UNTIL_STOP.sub("", self.turn)
+                if STOP_WORDS.search(spoken):
+                    first = self.stop_revision != self.revision - 1
+                    self.stop_revision = self.revision
+                    return first
         elif kind == "session.delegation.created":
             item = event["delegation"]
             if item.get("target") != "responses" or item["id"] in self.delegations:
@@ -137,9 +165,12 @@ class MotionTools:
             fresh = (type(offset) is int and type(self.end_ms) is int
                      and -400 <= offset - self.end_ms <= 2200
                      and time.monotonic() - self.heard_at <= 3)
+            spoken = UNTIL_STOP.sub("", self.turn)
+            if spoken != self.turn or CONTINUOUS_WORDS.search(spoken):
+                self.continuous_revision = self.revision
             safe = (fresh and 0 < len(self.turn.strip(" .!?,…")) < 512
                     and not re.search(r"""\b(nie|nigdy|don't|don’t|never|not|przetłumacz|powtórz|zacytuj|translate|repeat)\b|["„”«»]""",
-                                      self.turn, re.I))
+                                      spoken, re.I))
             self.delegations[item["id"]] = (item.get("response_id"), self.revision if safe else None)
             self.turn = ""
             self.end_ms = None
@@ -190,6 +221,10 @@ class MotionTools:
                 result = {"status": "invalid_tool"}
             elif revision != self.revision or time.monotonic() - self.heard_at > 5:
                 result = {"status": "unclear_or_superseded", "message": "No movement. Ask for one clear request."}
+            elif self.stop_revision == revision and args["action"] != "stop":
+                result = {"status": "stopped"}
+            elif args["action"] in CONTINUOUS and self.continuous_revision != revision:
+                result = {"status": "unclear_or_superseded", "message": "Ask for explicit continuous motion."}
             elif not permitted(audio, args["action"]):
                 result = {"status": "disabled"}
             else:
@@ -202,14 +237,14 @@ class MotionTools:
         await send({"type": "response.create"})
 
 
-def run_preset(access, kind, session, issued_at):
+def run_preset(access, kind, session, issued_at, travel_only=False):
     """Called in the motion process, under the same lock as other controllers."""
     if kind not in actions(True, True):
         raise ValueError("Unknown voice preset")
     with access.lock:
         c = access.controller
         if kind == "stop":
-            if c.input_source != "voice":
+            if c.input_source != "voice" or (travel_only and not access._locomotion_running()):
                 return {"status": "idle"}
             return access.start_action(kind, session=session, issued_at=issued_at)
         state = c.status()
@@ -236,13 +271,10 @@ def run_preset(access, kind, session, issued_at):
             raise ValueError("Stand first")
         if kind == "stand" and state.get("enabled") and c.sitstand_phase != "sit":
             raise ValueError("Already active")
-        if kind in TRAVEL:
-            if access.live_travel_count >= TRAVEL_LIMIT:
-                return {"status": "limit_reached"}
-            command, twist = TRAVEL[kind]
-            result = access.start_action(command, twist=twist, duration=TRAVEL_SECONDS,
-                                         session=session, issued_at=issued_at)
-            if result["status"] == "accepted":
-                access.live_travel_count += 1
-            return result
+        direction = CONTINUOUS.get(kind, kind)
+        if direction in TRAVEL:
+            command, twist = TRAVEL[direction]
+            duration = CONTINUOUS_SECONDS if kind in CONTINUOUS else TRAVEL_SECONDS
+            return access.start_action(command, twist=twist, duration=duration,
+                                       session=session, issued_at=issued_at)
         return access.start_action(kind, session=session, issued_at=issued_at)

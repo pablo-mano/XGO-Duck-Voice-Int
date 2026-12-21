@@ -104,7 +104,7 @@ class VoiceMotionTest(unittest.TestCase):
         manager.add_thing(DuckThing(server.server.server_port, 'test-token', session=101, clock=lambda: self.now))
         return McpServer(manager)
 
-    def test_live_travel_is_bounded_per_session_and_stop_is_exempt(self):
+    def test_live_travel_has_no_session_quota(self):
         from live_motion import run_preset
         self.motion_status.update(imu_ok=True, calibration={'requires_centering': False},
                                   imu_calibration={'calibrated': True})
@@ -122,7 +122,8 @@ class VoiceMotionTest(unittest.TestCase):
                 self.assertEqual(run_preset(self.access, 'stop', 101, self.now)['status'], 'completed')
             self.advance(.9)
             self.assertFalse(any(self.c.twist))
-        self.assertEqual(run_preset(self.access, 'turn_right', 101, self.now)['status'], 'limit_reached')
+        self.assertEqual(run_preset(self.access, 'turn_right', 101, self.now)['status'], 'accepted')
+        self.advance(.9)
         self.assertFalse(any(self.c.twist))
         self.access.heartbeat(102)
         with self.assertRaisesRegex(ValueError, 'session'):
@@ -130,6 +131,28 @@ class VoiceMotionTest(unittest.TestCase):
         run_preset(self.access, 'turn_right', 102, self.now)
         self.assertEqual(self.c.twist, [0., 0., -.5])
         self.access.heartbeat(None)
+        self.assertFalse(any(self.c.twist))
+
+    def test_continuous_travel_stops_on_transcript_deadline_or_session_loss(self):
+        from live_motion import run_preset
+        self.motion_status.update(imu_ok=True, calibration={'requires_centering': False},
+                                  imu_calibration={'calibrated': True})
+        self.c.twist = [0., 0., 0.]
+        for name in ('walk_forward', 'walk_backward', 'turn_left', 'turn_right'):
+            result = run_preset(self.access, name + '_until_stop', 101, self.now)
+            self.assertEqual(result['duration_s'], 10.)
+            self.advance(1.2)
+            self.assertTrue(any(self.c.twist))
+            self.assertEqual(run_preset(self.access, 'stop', 101, self.now, travel_only=True)['status'], 'completed')
+            self.assertFalse(any(self.c.twist))
+            self.assertFalse(self.access.pending)
+        run_preset(self.access, 'walk_forward_until_stop', 101, self.now)
+        self.advance(10.2)
+        self.assertFalse(any(self.c.twist))
+        self.assertFalse(self.access.pending)
+        run_preset(self.access, 'turn_left_until_stop', 101, self.now)
+        self.now += 1.
+        self.access.tick()
         self.assertFalse(any(self.c.twist))
 
     def test_live_preset_refuses_gamepad_and_unready_stand(self):

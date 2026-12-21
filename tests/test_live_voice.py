@@ -109,7 +109,10 @@ class SettingsTest(unittest.TestCase):
             self.assertFalse(backend["parallel_tool_calls"])
             for instruction in (session["instructions"], backend["instructions"]):
                 self.assertIn("cofnij się", instruction)
-                self.assertIn("at most 3", instruction)
+                self.assertIn("walk_forward_until_stop", instruction)
+                self.assertIn("no per-conversation quota", instruction)
+                self.assertIn("10 seconds", instruction)
+            self.assertIn("turn_left_until_stop", enum)
             self.assertIn("Bądź pogodna.", session["instructions"])
         off = live.start_event("pl")["session"]["instructions"]
         self.assertIn("stand up, sit down", off)
@@ -348,6 +351,37 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
             await tools.answer(*batch, audio, AsyncMock())
             audio.preset.assert_not_awaited()
 
+    async def test_continuous_requires_explicit_speech_and_stop_is_prioritized(self):
+        for text, ok in [("Idź do przodu aż powiem stop", True),
+                         ("Idź do przodu dopóki nie powiem stop", True),
+                         ("Keep walking forward", True), ("Idź bez przerwy", True),
+                         ("Idź do przodu", False), ("Nie idź aż powiem stop", False),
+                         ("Stop", False), ("Stop, idź bez przerwy", False)]:
+            tools = live.MotionTools()
+            audio = Mock(motion_enabled=False, travel_enabled=True,
+                         preset=AsyncMock(return_value={"status": "started"}))
+            for event in self.tool_events(text=text, arguments='{"action":"walk_forward_until_stop"}'):
+                if event["type"] == "response.event":
+                    batch = tools.completed(event)
+                else:
+                    fast_stop = tools.observe(event)
+                    if event["type"] == "session.input_transcript.delta":
+                        self.assertEqual(bool(fast_stop), text.startswith("Stop"))
+            await tools.answer(*batch, audio, AsyncMock())
+            self.assertEqual(audio.preset.await_count, int(ok), text)
+
+    async def test_stream_stops_travel_even_without_delegation(self):
+        ws = AsyncMock()
+        events = [dict(type="session.started")]
+        events.extend(dict(type="session.input_transcript.delta", delta=part, end_ms=100)
+                      for part in ["St", "op!"])
+        events.append(dict(type="session.closed"))
+        ws.recv.side_effect = [json.dumps(event) for event in events]
+        audio = Mock(motion_enabled=False, travel_enabled=True, begin=AsyncMock(),
+                     read=asyncio.Queue().get, preset=AsyncMock(return_value={"status":"completed"}))
+        await live.stream(ws, "pl", audio, 1, 2)
+        audio.preset.assert_awaited_once_with("stop", travel_only=True)
+
     async def test_travel_tool_and_revocation(self):
         for text, action in [("Idź do przodu", "walk_forward"), ("Cofnij się", "walk_backward"),
                              ("Obróć się w lewo", "turn_left"), ("Skręć w prawo", "turn_right"),
@@ -371,6 +405,9 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
                 dict(control=dict(action=dict(id=5, kind="turn", state="completed"), recent_actions=[]))]) as ipc:
             self.assertEqual((await app.preset("stand"))["status"], "disabled")
             self.assertEqual((await app.preset("turn_right"))["status"], "completed")
+            with patch("live_application.request", return_value=dict(status="accepted", duration_s=10)) as start:
+                self.assertEqual((await app.preset("turn_right_until_stop"))["status"], "started")
+                start.assert_called_once()
             app.runtime.live_travel = False
             self.assertEqual((await app.preset("turn_right"))["status"], "disabled")
             self.assertEqual(ipc.call_count, 2)
