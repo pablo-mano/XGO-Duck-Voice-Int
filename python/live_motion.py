@@ -38,8 +38,9 @@ class MotionTurn:
             self.answered = False
         # Keep an oversized utterance ineligible, never match just its tail.
         self.text = (self.text + event["delta"])[:128]
-        self.last = time.monotonic()
-        self.end_ms = event.get("end_ms")
+        if event["delta"].strip(" .!,"):
+            self.last = time.monotonic()
+            self.end_ms = event.get("end_ms")
 
     def take(self, event):
         item = event["delegation"]
@@ -52,10 +53,10 @@ class MotionTurn:
                 or type(offset) is not int or type(self.end_ms) is not int
                 or not 0 <= offset - self.end_ms <= 1600):
             return None
-        phrase = " ".join(text.casefold().split()).rstrip(".!")
+        phrase = " ".join(text.casefold().split()).rstrip(".! ")
         if COMMANDS.get(phrase) == "stop":
             return "stop"
-        match = re.fullmatch(r"kropk[ao][,.!]? (.+)", phrase)
+        match = re.fullmatch(r"kropk[ao] ?[,.!]? (.+)", phrase)
         return COMMANDS.get(match[1]) if match else None
 
 

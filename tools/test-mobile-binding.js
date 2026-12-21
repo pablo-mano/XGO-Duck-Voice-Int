@@ -12,7 +12,7 @@ class Element extends EventTarget {
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const wakePhrases={cn:'小鸭小鸭',global:'Hey Ducky'};
 function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
-  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','bindingIntro'].map(id=>[id,new Element()]));
+  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail','bindingIntro'].map(id=>[id,new Element()]));
   const document=Object.assign(new EventTarget(),{hidden:false,documentElement:{},getElementById:id=>elements[id],querySelector:()=>null,querySelectorAll:()=>[]});
   const window=new EventTarget(),stored=new Map(savedLanguage?[['duck-cockpit-language',savedLanguage]]:[]),requests=[];
   const navigator={language:locale,languages};
@@ -135,8 +135,8 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   live.elements.openBinding.click();await tick();
   assert.equal(live.elements.bindingRegionChip.textContent,'PL');
   assert.match(live.elements.regionMessage.textContent,/Hey Ducky.*Streaming to OpenAI/);
-  live.elements.regionGlobal.change();await tick();
-  assert(live.elements.regionGlobal.disabled&&live.requests.every(r=>!r.options.method));
+  assert(live.elements.regionLive.checked&&!live.elements.regionGlobal.disabled&&!live.elements.regionCn.disabled);
+  assert(live.requests.every(r=>!r.options.method));
   const toggle=live.elements.liveVoiceSwitch;
   assert.equal(toggle.attributes['aria-checked'],'true');
   live.override((url,options)=>{
@@ -157,7 +157,7 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   assert.equal(live.requests.filter(r=>r.options.method==='POST').length,1);
   assert.equal(toggle.attributes['aria-checked'],'false');
   assert.equal(live.elements.bindingRegionChip.textContent,'Off');
-  assert.match(live.elements.bindingIntro.textContent,/listening are off/);
+  assert.match(live.elements.regionMessage.textContent,/listening are off/);
   toggle.click();await tick();
   assert.equal(toggle.attributes['aria-checked'],'true');
   assert.equal(live.elements.bindingRegionChip.textContent,'PL');

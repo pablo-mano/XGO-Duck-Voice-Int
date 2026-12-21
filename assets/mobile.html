@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#080f14"><meta name="mobile-web-app-capable" content="yes">
 <title>小鸭驾驶舱</title><link rel="icon" type="image/png" href="/xgo-favicon.png"><link rel="manifest" href="mobile.webmanifest?v=cockpit-portrait"><link rel="stylesheet" href="mobile.css?v=pad-toggle">
 <link rel="stylesheet" href="mobile-tof.css?v=tof-avoidance">
-<link rel="stylesheet" href="mobile-binding.css?v=20261102-startup1">
+<link rel="stylesheet" href="mobile-binding.css?v=live3">
 <link rel="stylesheet" href="/app-version.css"><script src="/app-version.js" defer></script>
 <link rel="stylesheet" href="remote-control-notice.css">
 </head>
@@ -213,6 +213,13 @@
   <div class="dialog-head"><div><span class="eyebrow">AI INTERACTION</span><h2 id="bindingTitle" data-i18n="bindingTitle">AI 语音交互绑定</h2></div><button id="closeBinding" class="icon-button" type="button" aria-label="关闭绑定窗口" data-i18n-aria-label="closeBinding">×</button></div>
   <div class="binding-body">
     <p id="bindingIntro" data-i18n="bindingIntro">尚未选区时，小鸭会在绑定后自动选择服务。也可在这里手动选区。</p>
+    <div class="binding-device" aria-live="polite"><div><span data-i18n="bindingRegion">当前服务区域</span><strong id="bindingRegion">—</strong></div><div><span data-i18n="bindingStatus">绑定状态</span><strong id="bindingStatus">正在读取</strong></div></div>
+    <fieldset class="binding-server-options"><legend data-i18n="bindingChooseRegion">选择服务区域</legend><div class="binding-choices">
+      <div class="binding-choice"><label class="binding-card" id="regionCnCard"><span class="binding-card-top"><span class="binding-symbol">CN</span><input id="regionCn" name="cloudRegion" type="radio" value="cn"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title" data-i18n="bindingCn">国内版</span><span class="binding-card-hint" data-i18n="bindingCnHint">唤醒词 · 小鸭小鸭</span><span class="binding-domain">agent.xgorobot.com</span></label><a class="binding-platform" href="https://agent.xgorobot.com/devices" target="_blank" rel="noopener noreferrer" data-i18n="bindingOpenCn">打开国内版 ↗</a></div>
+      <div class="binding-choice"><label class="binding-card" id="regionGlobalCard"><span class="binding-card-top"><span class="binding-symbol">GLOBAL</span><input id="regionGlobal" name="cloudRegion" type="radio" value="global"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title" data-i18n="bindingGlobal">国际版</span><span class="binding-card-hint" data-i18n="bindingGlobalHint">唤醒词 · Hey Ducky</span><span class="binding-domain">agent.luwudynamics.ai</span></label><a class="binding-platform" href="https://agent.luwudynamics.ai/" target="_blank" rel="noopener noreferrer" data-i18n="bindingOpenGlobal">打开国际版 ↗</a></div>
+      <div class="binding-choice"><label class="binding-card" id="regionLiveCard"><span class="binding-card-top"><span class="binding-symbol">OPENAI</span><input id="regionLive" name="cloudRegion" type="radio" value="live"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title">GPT-Live</span><span class="binding-card-hint" id="liveCardHint">OpenAI voice</span><span class="binding-domain">api.openai.com</span></label><span class="binding-platform" id="liveCardDetail">GPT-Live 1.2</span></div>
+    </div></fieldset>
+    <p id="regionMessage" class="binding-message" role="status" aria-live="polite"></p>
     <button type="button" id="liveVoiceSwitch" class="live-switch" role="switch" aria-checked="false" aria-labelledby="liveVoiceLabel" disabled>
       <span id="liveVoiceLabel">Voice interaction</span>
       <span id="liveVoiceState" aria-hidden="true"></span>
@@ -224,12 +231,6 @@
       <span class="live-track" aria-hidden="true"></span>
     </button>
     <p id="liveMotionHint" hidden></p>
-    <div class="binding-device" aria-live="polite"><div><span data-i18n="bindingRegion">当前服务区域</span><strong id="bindingRegion">—</strong></div><div><span data-i18n="bindingStatus">绑定状态</span><strong id="bindingStatus">正在读取</strong></div></div>
-    <fieldset class="binding-server-options"><legend data-i18n="bindingChooseRegion">选择服务区域</legend><div class="binding-choices">
-      <div class="binding-choice"><label class="binding-card" id="regionCnCard"><span class="binding-card-top"><span class="binding-symbol">CN</span><input id="regionCn" name="cloudRegion" type="radio" value="cn"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title" data-i18n="bindingCn">国内版</span><span class="binding-card-hint" data-i18n="bindingCnHint">唤醒词 · 小鸭小鸭</span><span class="binding-domain">agent.xgorobot.com</span></label><a class="binding-platform" href="https://agent.xgorobot.com/devices" target="_blank" rel="noopener noreferrer" data-i18n="bindingOpenCn">打开国内版 ↗</a></div>
-      <div class="binding-choice"><label class="binding-card" id="regionGlobalCard"><span class="binding-card-top"><span class="binding-symbol">GLOBAL</span><input id="regionGlobal" name="cloudRegion" type="radio" value="global"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title" data-i18n="bindingGlobal">国际版</span><span class="binding-card-hint" data-i18n="bindingGlobalHint">唤醒词 · Hey Ducky</span><span class="binding-domain">agent.luwudynamics.ai</span></label><a class="binding-platform" href="https://agent.luwudynamics.ai/" target="_blank" rel="noopener noreferrer" data-i18n="bindingOpenGlobal">打开国际版 ↗</a></div>
-    </div></fieldset>
-    <p id="regionMessage" class="binding-message" role="status" aria-live="polite"></p>
     <ol class="binding-steps"><li data-i18n="bindingStep1">在所选平台登录，进入「设备」并点击「添加设备」。</li><li data-i18n="bindingStep2">按提示开启蓝牙，选择 XGO-Duck 开头的设备，完成配网和账号绑定。</li><li data-i18n="bindingStep3">在平台选择智能体，再回到这里确认语音已上线。</li></ol>
     <section class="binding-startup" aria-labelledby="startupTitle">
       <h3 id="startupTitle" data-i18n="startupTitle">开机自启与唤醒</h3>
@@ -268,5 +269,5 @@
   </div>
   <div id="framePanel" hidden><p class="frame-hint" id="frameHint"></p><iframe id="settingsFrame" title="小鸭配置" data-i18n-title="configuration" src="about:blank"></iframe></div>
 </dialog>
-<script src="mobile-i18n.js?v=pad-toggle"></script><script src="mobile-fullscreen.js?v=cockpit-portrait"></script><script src="mobile-audio.js?v=20261013-live"></script><script src="mobile-tof.js?v=tof-avoidance"></script><script src="remote-control-notice.js"></script><script src="mobile-motion.js?v=align-9527"></script><script src="mobile-binding.js?v=camera-region"></script><script src="mobile.js?v=pad-toggle"></script><script src="mobile-startup.js?v=20261102-startup1"></script>
+<script src="mobile-i18n.js?v=live3"></script><script src="mobile-fullscreen.js?v=cockpit-portrait"></script><script src="mobile-audio.js?v=20261013-live"></script><script src="mobile-tof.js?v=tof-avoidance"></script><script src="remote-control-notice.js"></script><script src="mobile-motion.js?v=align-9527"></script><script src="mobile-binding.js?v=live3"></script><script src="mobile.js?v=pad-toggle"></script><script src="mobile-startup.js?v=20261102-startup1"></script>
 </body></html>

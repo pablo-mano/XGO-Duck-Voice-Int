@@ -36,7 +36,7 @@ Enter your OpenAI project key at the hidden prompt. The helper writes `data/voic
 
 ## Pause or resume voice
 
-In the cockpit, open **GPT-Live** and use **Voice interaction**. Wait for **Off** before assuming the current conversation and wake detector have stopped. This saves XGO’s chat setting across restarts and provider changes. Turn it back on here to restore the configured language and wake mode. Enabling voice does not start a conversation. Battery alerts, manual media controls and motor controls are independent.
+Open **Link AI** in the cockpit. Choose **China**, **International** or **GPT-Live**. The first two retain their XGO links and account setup. GPT-Live uses the key saved locally on the board and keeps its language and wake mode when you switch away. Switching providers ends the session and restarts only the voice process. Use **Voice interaction** to pause or resume chat. Wait for **Off** before assuming the current conversation and wake detector have stopped. This saves XGO’s chat setting across restarts and provider changes. Turn it back on here to restore the configured language and wake mode. Enabling voice does not start a conversation. Battery alerts, manual media controls and motor controls are independent.
 
 Anyone with cockpit access on the local network can change this setting. The switch accepts only an enabled flag. It cannot set a key or start a streaming session. Keep the cockpit on a trusted network.
 
@@ -60,7 +60,7 @@ Only Polish and English movement phrases are implemented. GPT-Live [client deleg
 
 ## First conversation
 
-Confirm the USB microphone and speaker work in the cockpit. Stop any media tests. Open the GPT-Live panel to check voice status. On the board, in the imported directory, run
+Confirm the USB microphone and speaker work in the cockpit. Stop any media tests. Open Link AI and check the GPT-Live card and voice status. On the board, in the imported directory, run
 
 ```sh
 python3 tools/live-voice.py status

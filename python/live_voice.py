@@ -21,6 +21,7 @@ LANGUAGES = {
 WAKE = {"hey-ducky": "Hey Ducky", "xiaoya": "小鸭小鸭", "manual": None}
 SETTINGS = PRIVATE / "live.json"
 KEY = PRIVATE / "openai.key"
+SAVED = PRIVATE / "live.saved.json"
 SOCKET = PRIVATE / "live.sock"
 
 
@@ -49,6 +50,29 @@ def write_private(path, value):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
+
+
+def select_provider(config, current, choice):
+    """Keep XGO region and binding independent of Live preferences."""
+    region = config.region_status()
+    if choice == "live":
+        if current:
+            return dict(region, changed=False, reconnecting=False)
+        try:
+            api_key()
+        except (OSError, ValueError):
+            raise ValueError("Configure the OpenAI key locally first.") from None
+        settings = validate(json.loads(SAVED.read_text())) if SAVED.is_file() else {
+            "language": "pl", "wake": "hey-ducky"}
+        write_private(SETTINGS, json.dumps(settings))
+    elif choice in ("cn", "global"):
+        region = config.select_region(choice)
+        if current is None:
+            return region
+        SETTINGS.replace(SAVED)
+    else:
+        raise ValueError("Unknown voice provider.")
+    return dict(region, changed=True, reconnecting=True)
 
 
 def api_key():

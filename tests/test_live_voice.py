@@ -23,6 +23,26 @@ from voice_process import Runtime
 
 
 class SettingsTest(unittest.TestCase):
+    def test_live_provider_round_trip_preserves_settings_and_xgo_region(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            config = VoiceConfig(root / "config.json")
+            config.update(dict(cloud_region="global", volume=54, enabled=False))
+            prefs = {"language":"de", "wake":"manual"}
+            with (patch.object(live, "SETTINGS", root/"active"), patch.object(live, "SAVED", root/"saved"),
+                  patch.object(live, "KEY", root/"key"), patch.dict(os.environ, OPENAI_API_KEY="")):
+                with self.assertRaises(ValueError):
+                    live.select_provider(config,None,"live")
+                live.write_private(live.KEY,"test")
+                live.write_private(live.SETTINGS,json.dumps(prefs))
+                live.select_provider(config,prefs,"global")
+                self.assertIsNone(live.read_settings())
+                live.select_provider(config,None,"live")
+                self.assertEqual(live.read_settings(),prefs)
+                self.assertEqual(config.get()["cloud_region"],"global")
+                self.assertFalse(config.get()["enabled"])
+                self.assertEqual(config.get()["volume"],54)
+
     def test_client_delegation_only_executes_exact_fresh_commands_once(self):
         from live_motion import MotionTurn
         for text,expected in [(" Kropka, wstań.", "stand"), ("Kropko, usiądź!", "sit"),
@@ -37,6 +57,9 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual(turn.take(event), expected)
             self.assertIsNone(turn.take(event))
             self.assertIsNone(turn.take(dict(event, delegation=dict(id="two",target="client"))))
+        turn.delta(dict(type="session.input_transcript.delta", delta=" Kropka , wstań", end_ms=2400))
+        turn.delta(dict(type="session.input_transcript.delta", delta=" ", end_ms=2600))
+        self.assertEqual(turn.take(dict(offset_ms=2400,delegation=dict(id="space",target="client"))),"stand")
         turn.delta(dict(type="session.input_transcript.delta", delta="Kropka, wstań", end_ms=3000))
         self.assertIsNone(turn.take(dict(offset_ms=9000, delegation=dict(id="late",target="client"))))
 
@@ -79,11 +102,11 @@ class SettingsTest(unittest.TestCase):
                     runtime.dispatch("POST", "/region", {"cloud_region": "global"})
                 self.assertFalse((path / "stock").exists())
 
-    def test_voice_switch_is_live_only_and_persists_one_setting(self):
+    def test_voice_switch_rejects_broken_config_and_persists_one_setting(self):
         with tempfile.TemporaryDirectory() as folder:
             config = VoiceConfig(Path(folder) / "voice_config.json")
             before = config.update({"volume": 71, "cloud_region": "global", "enable_wakeword": True})
-            target = SimpleNamespace(live=None, config=config, motion_lock=threading.Lock())
+            target = SimpleNamespace(live={}, config=config, motion_lock=threading.Lock())
             def save(body):
                 return Runtime.dispatch(target, "POST", "/live/enabled", body)
             with self.assertRaises(ValueError):

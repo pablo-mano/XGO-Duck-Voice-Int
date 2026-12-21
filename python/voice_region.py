@@ -30,6 +30,9 @@ def register_voice_region(ui, voice, config):
             if path.startswith('/live/'):
                 if set(body) != {'enabled'} or type(body['enabled']) is not bool:
                     raise ValueError()
+            elif path == '/provider':
+                if set(body) != {'provider'} or body['provider'] not in ('cn', 'global', 'live'):
+                    raise ValueError()
             elif set(body) != {'cloud_region'} or body['cloud_region'] not in ('cn', 'global'):
                 raise ValueError()
         except (ValueError, TypeError, UnicodeDecodeError):
@@ -45,12 +48,16 @@ def register_voice_region(ui, voice, config):
     async def write(request: Request):
         return await submit(request, '/region')
 
+    async def set_provider(request: Request):
+        return await submit(request, '/provider')
+
     async def set_live_enabled(request: Request):
         return await submit(request, '/live/enabled')
 
     async def set_live_motion(request: Request):
         return await submit(request, '/live/motion')
 
+    ui.expose_api('POST', '/api/voice/provider', set_provider)
     ui.expose_api('POST', '/api/voice/live/motion', set_live_motion)
     ui.expose_api('POST', '/api/voice/live/enabled', set_live_enabled)
     ui.expose_api('GET', '/api/voice/region', read)

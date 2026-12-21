@@ -308,14 +308,15 @@ class Runtime:
         if method == 'POST' and path == '/config':
             return self.config.update(body)
         if method == 'POST' and path in ('/live/enabled', '/live/motion'):
-            if not self.live:
+            if not self.live and (path == '/live/motion' or self.live is not None):
                 raise ValueError('GPT-Live is not configured.')
             if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
                 raise ValueError('Expected a boolean enabled flag.')
             self.config.region_status()  # Refuse to overwrite malformed settings.
             with self.motion_lock:
                 if path == '/live/motion':
-                    if body['enabled'] and (not self.config.get()['enabled'] or self.status()['state'] != 'idle'):
+                    if body['enabled'] and (getattr(self, 'switching', False) or not self.config.get()['enabled']
+                                            or self.status()['state'] != 'idle'):
                         raise ValueError('Enable voice and wait for idle before allowing motion.')
                     self.live_motion = body['enabled']
                     if not self.live_motion and self.connected():
@@ -325,6 +326,20 @@ class Runtime:
                     self.live_motion = False
                 saved = self.config.update(body)
                 return {'enabled': saved['enabled']}
+        if method == 'POST' and path == '/provider':
+            if not isinstance(body, dict) or set(body) != {'provider'}:
+                raise ValueError('Select one provider.')
+            with self.motion_lock:
+                choice = body['provider']
+                if self.stop.is_set() or getattr(self, 'switching', False):
+                    raise ValueError('Voice service restarting.')
+                result = live_voice.select_provider(self.config, self.live, choice)
+                if (choice == 'live') != (self.live is not None) or self.live == {}:
+                    self.live_motion = False
+                    self.switching = True
+                    # The supervisor starts a fresh child with the selected onboarding policy.
+                    self.loop.call_soon_threadsafe(self.stop.set)
+                return result
         if method == 'POST' and path == '/region':
             if self.live is not None:
                 raise ValueError('Disable GPT-Live locally before switching XGO regions.')
