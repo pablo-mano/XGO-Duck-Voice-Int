@@ -170,13 +170,21 @@ class LiveApplication:
     def play(self, pcm):
         if not self.connected:
             return
+        # Live starts sending 100 ms silence packets during the wake cue.
+        # The DAC already emits silence when idle. Don't replay that backlog
+        # or let it delay speech. Keep short gaps between queued speech frames.
+        silent = not pcm.strip(b"\0")
+        with self.audio._play_pcm_lock:
+            queued = len(self.audio._play_pcm_buf)
+            if silent and (not queued or queued >= 3200 or queued + len(pcm) > 32000):
+                return
+            if queued + len(pcm) > 32000:
+                raise BufferError("Speaker fell behind")
         # The vendor cue queue masks jaw activity. Stream speech through the same
         # DAC buffer as decoded speech to retain volume, AEC and beak timestamps.
-        if self.mouth and self.mouth.context is None:
+        if not silent and self.mouth and self.mouth.context is None:
             self.mouth.begin(self._duck_session)
         with self.audio._play_pcm_lock:
-            if len(self.audio._play_pcm_buf) + len(pcm) > 32000:
-                raise BufferError("Speaker fell behind")
             self.audio._play_pcm_buf += pcm
 
     def end(self):

@@ -296,11 +296,19 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0)
                 self.assertEqual(app.queue.qsize(), 15)
                 self.assertEqual(await app.read(), bytes([5]) * 640)
+                # More than one second of silence can arrive at once after the cue.
+                for _ in range(14):
+                    app.play(bytes(3200))
+                self.assertEqual(codec._play_pcm_buf, b"")
+                runtime.mouth.begin.assert_not_called()
                 app.play(b"\x01\x02")
                 runtime.mouth.begin.assert_called_once_with(app._duck_session)
                 self.assertEqual(codec._play_pcm_buf, b"\x01\x02")
+                app.play(bytes(3200))
+                app.play(bytes(3200))
+                self.assertEqual(codec._play_pcm_buf, b"\x01\x02" + bytes(3200))
                 with self.assertRaises(BufferError):
-                    app.play(bytes(32000))
+                    app.play(b"\x01" * 32000)
                 stale = app.queue
                 await command("stop")
                 app.enqueue(stale, b"stale")
