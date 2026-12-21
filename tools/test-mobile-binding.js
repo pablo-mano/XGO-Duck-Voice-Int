@@ -166,7 +166,7 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');
   live.window.DuckRemoteNotice.allow=()=>true;
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'true');
-  assert.match(live.elements.liveMotionHint.textContent,/Kropka, wstań/);
+  assert.match(live.elements.liveMotionHint.textContent,/No name needed.*Możesz wstać/);
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');
   live.override((url,options)=>options.method==='POST'?Promise.resolve({ok:false}):undefined);
   toggle.click();await tick();

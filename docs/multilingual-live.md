@@ -44,19 +44,21 @@ Anyone with cockpit access on the local network can change this setting. The swi
 
 This option is off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, turn **Voice movement** on and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.
 
-Say **Hey Ducky**, wait for the quack, and give one short command at a time. Wait for Duck to stand steady before asking for another action.
+Say **Hey Ducky**, wait for the quack, and ask for one action at a time. During the conversation the name “Kropka” is optional. Wake Duck again after the session ends. Wait for Duck to stand steady before asking for another action.
 
 | Polish | English | XGO preset |
 | --- | --- | --- |
-| Kropka, wstań | Kropka, stand up | Stand |
-| Kropka, usiądź | Kropka, sit down | Sit |
-| Kropka, podnieś przedmiot | Kropka, pick up | Pick |
-| Kropka, zrób przewrót | Kropka, roll over | Roll |
-| Kropka, kopnij lewą nogą | Kropka, kick left | Left kick |
-| Kropka, kopnij prawą nogą | Kropka, kick right | Right kick |
+| Czy możesz teraz wstać? | Please stand up | Stand |
+| Usiądź, proszę | Please sit down | Sit |
+| podnieś przedmiot | pick up | Pick |
+| zrób przewrót | roll over | Roll |
+| kopnij lewą nogą | kick left | Left kick |
+| kopnij prawą nogą | kick right | Right kick |
 | Stop | Stop | Cancel voice motion |
 
-Only Polish and English movement phrases are implemented. GPT-Live [client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) triggers a local check of the latest short input transcript. The robot accepts a fixed preset through XGO's motion controller. No arbitrary parameters, repeated requests, queued moves, walking commands or torque release. Only an explicit stand command can initiate getting up. Acknowledgment means the controller accepted a request. Speech may be misheard, and network delays or missed delegations can prevent a command from working. Nearby people can issue commands while enabled. Keep cockpit controls within reach. Voice Stop is not an emergency stop. Support Duck before releasing torque.
+With voice movement enabled, GPT-Live uses [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=responses) to send requests to GPT-6 Luna. This can incur additional API charges. The model interprets natural speech and calls `duck_motion` with one of the seven actions above. Only the action and a limited controller result are returned by the tool. With movement disabled at session start, no motion tools are registered.
+
+The controller checks permission, input freshness, battery, calibration, gamepad activity and robot readiness. Duplicate tool calls, arbitrary parameters, queues, walking commands and torque release are excluded. The app checks the action ID for completion. Standing needs stable feedback, while a timed action ending does not prove physical success. A missed or delayed call can leave Duck still. Speech recognition and intent detection can make mistakes. Anyone nearby can trigger movement. Keep cockpit controls within reach. Voice Stop is not an emergency stop. Support Duck before releasing torque.
 
 ## First conversation
 

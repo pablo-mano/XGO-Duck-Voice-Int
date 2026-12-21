@@ -43,25 +43,18 @@ class SettingsTest(unittest.TestCase):
                 self.assertFalse(config.get()["enabled"])
                 self.assertEqual(config.get()["volume"],54)
 
-    def test_client_delegation_only_executes_exact_fresh_commands_once(self):
-        from live_motion import MotionTurn
-        for text,expected in [(" Kropka, wstań.", "stand"), ("Kropko, usiądź!", "sit"),
-                              ("Kropka, stand up!", "stand"), ("Stop.", "stop"),
-                              ("wstań", None), ("Kropka, nie wstań", None),
-                              ("Kropka, wstań i kopnij", None), ("Kropka, wstań?", None),
-                              ("Powiedz Kropka, wstań", None)]:
-            turn = MotionTurn()
-            for part in (text[:4], text[4:]):
-                turn.delta(dict(type="session.input_transcript.delta", delta=part, end_ms=2600))
-            event = dict(offset_ms=2600, delegation=dict(id="one", target="client"))
-            self.assertEqual(turn.take(event), expected)
-            self.assertIsNone(turn.take(event))
-            self.assertIsNone(turn.take(dict(event, delegation=dict(id="two",target="client"))))
-        turn.delta(dict(type="session.input_transcript.delta", delta=" Kropka , wstań", end_ms=2400))
-        turn.delta(dict(type="session.input_transcript.delta", delta=" ", end_ms=2600))
-        self.assertEqual(turn.take(dict(offset_ms=2400,delegation=dict(id="space",target="client"))),"stand")
-        turn.delta(dict(type="session.input_transcript.delta", delta="Kropka, wstań", end_ms=3000))
-        self.assertIsNone(turn.take(dict(offset_ms=9000, delegation=dict(id="late",target="client"))))
+    def test_motion_tool_schema_is_opt_in_and_bounded(self):
+        from live_motion import PRESETS
+        session = live.start_event("pl", motion=True)["session"]
+        backend = session["delegation"]["responses"]
+        self.assertFalse(backend["parallel_tool_calls"])
+        tool, = backend["tools"]
+        self.assertEqual(tool["name"], "duck_motion")
+        self.assertTrue(tool["strict"])
+        self.assertFalse(tool["parameters"]["additionalProperties"])
+        self.assertEqual(tool["parameters"]["properties"]["action"]["enum"], list(PRESETS))
+        self.assertNotIn("torque_off", PRESETS)
+        self.assertEqual(live.start_event("pl")["session"]["delegation"], {"type": "client"})
 
     def test_presets_and_automatic_switching(self):
         for code, name in live.LANGUAGES.items():
@@ -174,20 +167,82 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         audio.play.assert_called_once_with(block)
         audio.end.assert_called_once()
 
-    async def test_live_tool_uses_only_the_input_transcript_after_delegation(self):
+    def tool_events(self, text="Czy możesz teraz wstać?", offset=2400, response="resp", **kwargs):
+        item = dict(type="function_call", name="duck_motion", call_id="call",
+                    arguments=json.dumps({"action": "stand"}))
+        item.update(kwargs)
+        yield dict(type="session.input_transcript.delta", delta=text, end_ms=2600)
+        yield dict(type="session.output_transcript.delta", delta="Już sprawdzam", end_ms=2800)
+        yield dict(type="session.delegation.created", offset_ms=offset,
+                   delegation=dict(id="one", target="responses", response_id=response))
+        for event in [dict(type="response.created", response=dict(id="resp")),
+                      dict(type="response.output_item.done", item=item),
+                      dict(type="response.completed", response=dict(id="resp"))]:
+            yield dict(type="response.event", delegation_id="one", event=event)
+
+    async def test_stream_returns_one_result_for_a_natural_request(self):
         ws = AsyncMock()
-        ws.recv.side_effect = [json.dumps(e) for e in [
-            dict(type="session.started"),
-            dict(type="session.input_transcript.delta",delta=" Kropka, wstań.",end_ms=2600),
-            dict(type="session.delegation.created",offset_ms=2600,delegation=dict(id="one",target="client")),
-            dict(type="session.output_transcript.delta",delta=" Kropka, usiądź.",end_ms=3000),
-            dict(type="session.delegation.created",offset_ms=3000,delegation=dict(id="two",target="client")),
-            dict(type="session.closed")]]
+        queue = asyncio.Queue()
+        events = list(self.tool_events())
+        # Replay only the backend events. New speech supersedes a pending command.
+        for event in [dict(type="session.started"), *events, *events[-3:]]:
+            queue.put_nowait(json.dumps(event))
+        ws.recv.side_effect = queue.get
+        sent = []
+        async def send(raw):
+            sent.append(json.loads(raw))
+            if sent[-1]["type"] == "response.create":
+                queue.put_nowait('{"type":"session.closed"}')
+        ws.send.side_effect = send
         audio = Mock(motion_enabled=True, begin=AsyncMock(), read=asyncio.Queue().get,
-                     preset=AsyncMock(return_value="accepted"))
-        await live.stream(ws, "pl", audio, 5, 10)
+                     preset=AsyncMock(return_value={"status": "completed"}))
+        await live.stream(ws, "pl", audio, 1, 2)
         audio.preset.assert_awaited_once_with("stand")
-        self.assertIn("delegate", json.loads(ws.send.await_args_list[0].args[0])["session"]["instructions"])
+        self.assertEqual(sent[1]["item"]["call_id"], "call")
+        self.assertEqual(sent[1]["item"]["type"], "function_call_output")
+        self.assertEqual(json.loads(sent[1]["item"]["output"])["status"], "completed")
+
+    async def test_veto_invalid_expired_negated_or_superseded_calls(self):
+        for params in [dict(text="Nie wstawaj"), dict(text="Powtórz „wstań”"), dict(offset=9000),
+                       dict(response="other"), dict(text=""), dict(arguments="bad"),
+                       dict(arguments='{"action":"stand","repeat":2}'), dict(arguments='{"action":"walk"}'),
+                       dict(name="other"), dict(disable=True), dict(correct=True), dict(expire=True),
+                       dict(multiple=True)]:
+            tools = live.MotionTools()
+            audio = Mock(motion_enabled=not params.pop("disable", False), preset=AsyncMock())
+            correct, expire, multiple = (params.pop(k, False) for k in ("correct", "expire", "multiple"))
+            for event in self.tool_events(**params):
+                if event["type"] == "response.event":
+                    batch = tools.completed(event)
+                    if multiple and event["event"]["type"] == "response.output_item.done":
+                        tools.completed(event)
+                else:
+                    tools.observe(event)
+            if correct:
+                tools.observe(dict(type="session.input_transcript.delta", delta="Jednak nie", end_ms=3000))
+            if expire:
+                tools.heard_at -= 6
+            await tools.answer(*batch, audio, AsyncMock())
+            audio.preset.assert_not_awaited()
+
+    async def test_status_matches_only_this_action_and_distinguishes_rejections(self):
+        runtime = Mock(motion_lock=threading.Lock(), live_motion=True)
+        runtime.config.get.return_value = {"enabled": True}
+        app = LiveApplication.__new__(LiveApplication)
+        app.runtime, app._duck_session, app.connected, app._closing = runtime, 1, True, False
+        for status in ("failed", "cancelled", "completed"):
+            with patch("live_application.request", side_effect=[
+                dict(status="accepted", action_id=5, duration_s=4),
+                dict(control=dict(action=dict(id=8, kind="stand", state="completed"),
+                                  recent_actions=[dict(id=5, kind="stand", state=status)]))]) as ipc:
+                self.assertEqual((await app.preset("stand"))["status"], status)
+                self.assertEqual(ipc.call_count, 2)
+        with patch("live_application.request", side_effect=ValueError("Gamepad active")):
+            self.assertEqual((await app.preset("stand"))["message"], "Gamepad active")
+        runtime.live_motion = False
+        with patch("live_application.request") as ipc:
+            self.assertEqual((await app.preset("stand"))["status"], "disabled")
+            ipc.assert_not_called()
 
     async def test_rejected_session_never_opens_capture(self):
         ws = AsyncMock()

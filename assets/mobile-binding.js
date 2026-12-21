@@ -49,9 +49,9 @@
       el.liveMotionSwitch.disabled=unknown||pending||off||(!armed&&snapshot.state!=='idle');
       el.liveMotionState.textContent=unknown?'—':armed?(zh?'开启':'On'):offLabel;
       el.liveMotionSwitch.setAttribute('aria-checked',String(armed));
-      const example=language==='PL'||language==='AUTO'?'Kropka, wstań':'Kropka, stand up';
+      const example=language==='PL'||language==='AUTO'?'Możesz wstać?':'Please stand up';
       el.liveMotionHint.textContent=armed?
-        (zh?'保持周围空旷。说 “'+example+'”。关闭语音不会卸力。':'Keep the floor clear. Try “'+example+'”. Turning voice off leaves balance active.'):
+        (zh?'保持周围空旷。不必说名字。说 “'+example+'”。关闭语音不会卸力。':'Keep the floor clear. No name needed. Try “'+example+'” Turning voice off leaves balance active.'):
         (zh?'在待机时开启。附近的人可发出动作指令。':'Enable while idle on a clear, level floor. Anyone nearby can trigger movement. Resets when voice turns off.');
       el.bindingRegionChip.textContent=unknown?'—':off?offLabel:language;
       el.openBinding.title='GPT-Live · '+el.bindingRegionChip.textContent;

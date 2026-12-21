@@ -124,24 +124,54 @@ class LiveApplication:
 
     async def preset(self, kind):
         session, issued = self._duck_session, time.monotonic()
+
         def submit():
             with self.runtime.motion_lock:
-                if (not self.motion_enabled or not self.connected or self._closing or session is None
+                if not self.motion_enabled:
+                    return {"status": "disabled"}
+                if (not self.connected or self._closing or session is None
                         or session != self._duck_session or not self.runtime.config.get()['enabled']):
-                    return "Motion disabled. Nothing was requested."
-                result = request(self.runtime.motion_port, self.runtime.token, '/live-preset',
-                                 dict(kind=kind, session=session, issued_at=issued), .6)
-                if result.get('status') == 'accepted':
-                    return "Motion request accepted. Do not claim it finished."
-                if result.get('status') == 'completed':
-                    return "Voice motion stopped. Balance may still be active."
-                return "No voice motion running."
+                    return {"status": "session_ended"}
+                return request(self.runtime.motion_port, self.runtime.token, '/live-preset',
+                               dict(kind=kind, session=session, issued_at=issued), .6)
+
         try:
-            return await asyncio.to_thread(submit)
-        except ValueError:
-            return "Motion rejected. Check robot readiness and other controls."
+            result = await asyncio.to_thread(submit)
+        except ValueError as error:
+            reason = str(error)
+            if reason not in {"Gamepad active", "Motion busy", "Low battery", "Stand first",
+                              "Robot or controls unavailable", "Already sitting", "Already active",
+                              "voice session ended or heartbeat is stale"}:
+                reason = "Controller rejected the request"
+            return dict(action=kind, status="rejected", message=reason)
         except OSError:
-            return "Motion result unknown. Do not retry automatically."
+            return dict(action=kind, status="unknown", message="No controller reply. Do not retry.")
+
+        if result["status"] != "accepted":
+            return dict(action=kind, status=result["status"])
+        # Release the submission lock while waiting so stop and revocation can interrupt.
+        deadline = time.monotonic() + min(7., result["duration_s"] + 1.)
+        while self.connected and session == self._duck_session and time.monotonic() < deadline:
+            await asyncio.sleep(.25)
+            try:
+                state = await asyncio.to_thread(request, self.runtime.motion_port, self.runtime.token,
+                                                "/state", None, .5)
+            except (OSError, ValueError):
+                break
+            control = state["control"]
+            for job in [control["action"], *control["recent_actions"]]:
+                if not job or job["id"] != result["action_id"] or job["kind"] != kind:
+                    continue
+                status = job["state"]
+                if status == "completed":
+                    message = ("Stable stance confirmed." if kind == "stand" else
+                               "Timed action ended. Physical outcome unverified.")
+                    return dict(action=kind, status=status, message=message)
+                if status in ("blocked", "cancelled", "failed"):
+                    message = ("Stable stance not confirmed in time." if kind == "stand" and
+                               status == "failed" else "Controller interrupted the action.")
+                    return dict(action=kind, status=status, message=message)
+        return dict(action=kind, status="unconfirmed", message="No final confirmation. Do not retry.")
 
     async def conversation(self, language):
         try:
