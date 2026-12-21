@@ -61,11 +61,15 @@ class LiveApplication:
         if self.wake_enabled and self.settings["wake"] != "manual":
             from apps.ai.wakeword_manager import WakeWordManager
 
-            region = "global" if self.settings["wake"] == "hey-ducky" else "cn"
-            _, profile = wake_profile({"cloud_region": region})
+            custom = self.settings["wake"] == "custom"
+            if custom:
+                _, profile = self.runtime.custom_wake
+            else:
+                region = "global" if self.settings["wake"] == "hey-ducky" else "cn"
+                _, profile = wake_profile({"cloud_region": region})
             self.wakeword = WakeWordManager(
                 on_wakeup=lambda: self.loop.call_soon_threadsafe(self.activate),
-                shared_input=True, backend="auto", **{k: profile[k] for k in (
+                shared_input=True, backend="onnx" if custom else "auto", **{k: profile[k] for k in (
                     "model_path", "input_scale", "threshold", "stride_duration", "cooldown_sec")},
             )
             self.audio.open_input()

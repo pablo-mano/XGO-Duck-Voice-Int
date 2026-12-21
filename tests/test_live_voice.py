@@ -1,7 +1,9 @@
 """Offline Live integration. Never contacts OpenAI, a sound card or a servo."""
 import asyncio
 import base64
+import hashlib
 import json
+import zipfile
 import os
 import sys
 import tempfile
@@ -23,6 +25,44 @@ from voice_process import Runtime
 
 
 class SettingsTest(unittest.TestCase):
+    def test_private_wake_export_and_invalid_replacement(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive = root / "export.zip"
+            model = b"test classifier"
+            frontend = {n: hashlib.sha256((live.VENDOR / "model" / n).read_bytes()).hexdigest()
+                        for n in ("melspectrogram.onnx", "embedding_model.onnx")}
+            profile = dict(phrase="Hej Kropka", backend="onnx", model_path="wake.onnx",
+                           sample_rate=16000, window_seconds=2, stride_duration=.08, input_scale=1.,
+                           cooldown_sec=2., threshold=.9, sha256=hashlib.sha256(model).hexdigest(),
+                           frontend=frontend)
+            def export(**changes):
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr("profile.json", json.dumps(dict(profile, **changes)))
+                    z.writestr("wake.onnx", model)
+            with patch.object(live, "PRIVATE", root), patch.object(live, "SETTINGS", root / "live.json"):
+                live.write_private(live.SETTINGS, '{"language":"de","wake":"hey-ducky"}')
+                export()
+                self.assertEqual(live.install_wake(archive), "Hej Kropka")
+                self.assertEqual(live.read_settings(), dict(language="de", wake="custom"))
+                config = VoiceConfig(root / "voice_config.json")
+                config.update({"enable_wakeword": True})
+                runtime = Runtime("test", 0, config=config, onboarding=Mock())
+                self.addCleanup(runtime.mouth_sender.close)
+                self.assertEqual(runtime.status()["live"]["wake_phrase"], "Hej Kropka")
+                for bad in [dict(sha256="0" * 64), dict(threshold=0), dict(frontend={}),
+                            dict(model_path="../bad"), dict(sample_rate=8000)]:
+                    export(**bad)
+                    with self.assertRaises(ValueError):
+                        live.install_wake(archive)
+                phrase, opts = live.read_custom_wake()
+                self.assertEqual((phrase, opts["threshold"]), ("Hej Kropka", .9))
+                path = Path(opts["model_path"])
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                path.write_bytes(b"corrupt")
+                with self.assertRaises(ValueError):
+                    live.read_custom_wake()
+
     def test_live_provider_round_trip_preserves_settings_and_xgo_region(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -371,14 +411,19 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         with (patch.dict(sys.modules, {"audio_codec": driver, "apps.ai.wakeword_manager": detector}),
               patch("asyncio.start_unix_server", return_value=Mock(wait_closed=AsyncMock())),
               patch.object(live, "converse", new_callable=AsyncMock) as connect):
-            for wake, filename in (("hey-ducky", "hey_ducky.onnx"), ("xiaoya", "xiaoya.onnx")):
+            for wake, filename in (("hey-ducky", "hey_ducky.onnx"), ("xiaoya", "xiaoya.onnx"),
+                                   ("custom", "private.onnx")):
                 runtime = Mock(live={"language": "pl", "wake": wake})
+                runtime.custom_wake = ("Hej Kropka", dict(model_path=filename, input_scale=1.,
+                                                          threshold=.9, stride_duration=.08, cooldown_sec=2.))
                 runtime.gate.busy.return_value = False
                 app = LiveApplication(runtime, DEFAULTS, 1, 2, 1)
                 await app.start()
                 options = detector.WakeWordManager.call_args.kwargs
                 self.assertTrue(options["model_path"].endswith(filename))
                 self.assertTrue(options["shared_input"])
+                if wake == "custom":
+                    self.assertEqual((options["backend"], options["threshold"]), ("onnx", .9))
                 connect.assert_not_awaited()
                 options["on_wakeup"]()
                 await asyncio.sleep(0)

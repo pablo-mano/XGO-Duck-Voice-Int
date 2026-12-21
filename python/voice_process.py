@@ -33,6 +33,8 @@ class Runtime:
         # A broken opt-in file must never silently route audio to another cloud.
         try:
             self.live = live_voice.read_settings()
+            self.custom_wake = (live_voice.read_custom_wake()
+                                if self.live and self.live['wake'] == 'custom' else None)
         except (ValueError, OSError):
             self.live = {}
         self.onboarding = onboarding or Onboarding(self.config, local_only=self.live is not None)
@@ -69,13 +71,15 @@ class Runtime:
         playback = playback_status() if callable(playback_status) else {}
         if not isinstance(playback, dict):
             playback = {}
+        phrase = None
+        if self.live and self.config.get()['enable_wakeword']:
+            phrase = self.custom_wake[0] if self.custom_wake else live_voice.WAKE[self.live['wake']]
         with self.info_lock:
             return dict(self.info, provider='openai-live' if self.live is not None else 'xgo',
                         live=dict(self.live, model=live_voice.MODEL, motion_enabled=self.live_motion,
                                   last_error=getattr(self.app, 'last_error', None),
                                   active_language=getattr(self.app, 'active_language', None),
-                                  wake_phrase=(live_voice.WAKE[self.live['wake']]
-                                               if self.config.get()['enable_wakeword'] else None)) if self.live else None,
+                                  wake_phrase=phrase) if self.live else None,
                         pid=os.getpid(), enabled=self.config.get()['enabled'],
                         volume=self.config.get()['volume'], media_busy=bool(self.gate and self.gate.busy()),
                         input_auto_gain=self.config.get().get('input_auto_gain'),

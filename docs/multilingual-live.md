@@ -10,7 +10,13 @@ This experimental extension builds on [XGO Duck AI v0.3.10](https://github.com/L
 | `auto` | Follow the last clear sentence, switching as the speaker does. Use Polish when uncertain. |
 | Other presets | `en` English, `de` German, `fr` French, `es` Spanish, `it` Italian, `pt` Portuguese, `nl` Dutch, `uk` Ukrainian, `zh` Mandarin, `ja` Japanese. |
 
-These are conversation instructions. Accent and language switching depend on the model. The cockpit and prerecorded battery alerts keep XGO's own language settings. Wake detection runs locally and independently. Choose `hey-ducky` (default), `xiaoya` (小鸭小鸭) or `manual`. If the existing XGO wake-word switch is disabled, only manual activation works. There is no Polish wake detector in this build.
+These are conversation instructions. Accent and language switching depend on the model. The cockpit and prerecorded battery alerts keep XGO's own language settings. Wake detection runs locally and independently. Choose `hey-ducky` (default), `xiaoya` (小鸭小鸭) or `manual`. If the existing XGO wake-word switch is disabled, only manual activation works. You can also install your own wake phrase in any language.
+
+### Local Wake Word Trainer export
+
+With GPT-Live selected, copy a trusted ZIP from the laptop trainer to the board. From the app directory run `python3 tools/live-voice.py install-wake /path/to/export.zip` and restart the app. The command checks the profile, model checksum and frontend compatibility, then selects the private ONNX model. The cockpit shows its phrase. Test the phrase and similar phrases in your room. A false trigger can start a billed conversation.
+
+To go back to the original detector, run `python3 tools/live-voice.py enable --language pl --wake hey-ducky` and restart. Use `--wake custom` to reselect the installed model. Substitute your preferred language for `pl`.
 
 ## Build and install
 
@@ -50,7 +56,7 @@ The language, wake word, movement permission and tool definitions remain separat
 
 This option is off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, turn **Voice movement** on and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.
 
-Say **Hey Ducky**, wait for the quack, and ask for one action at a time. During the conversation the name “Kropka” is optional. Wake Duck again after the session ends. Wait for Duck to stand steady before asking for another action.
+Say your wake phrase (default **Hey Ducky**), wait for the quack, and ask for one action at a time. During the conversation the name “Kropka” is optional. Wake Duck again after the session ends. Wait for Duck to stand steady before asking for another action.
 
 | Polish | English | XGO preset |
 | --- | --- | --- |

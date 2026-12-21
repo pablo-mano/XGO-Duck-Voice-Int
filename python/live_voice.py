@@ -2,13 +2,15 @@
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
+import zipfile
 import os
 import tempfile
 import time
 from pathlib import Path
 
-from app_paths import PRIVATE
+from app_paths import PRIVATE, VENDOR
 from live_motion import INSTRUCTIONS, MotionTools, delegation
 
 MODEL = "gpt-live-1.2"
@@ -18,7 +20,7 @@ LANGUAGES = {
     "fr": "French", "es": "Spanish", "it": "Italian", "pt": "Portuguese",
     "uk": "Ukrainian", "nl": "Dutch", "zh": "Mandarin Chinese", "ja": "Japanese",
 }
-WAKE = {"hey-ducky": "Hey Ducky", "xiaoya": "小鸭小鸭", "manual": None}
+WAKE = {"hey-ducky": "Hey Ducky", "xiaoya": "小鸭小鸭", "manual": None, "custom": None}
 SETTINGS = PRIVATE / "live.json"
 KEY = PRIVATE / "openai.key"
 SAVED = PRIVATE / "live.saved.json"
@@ -85,7 +87,7 @@ def read_settings():
 
 def write_private(path, value):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode="wb" if isinstance(value, bytes) else "w", dir=path.parent, delete=False) as f:
         temp = Path(f.name)
         try:
             f.write(value)
@@ -93,6 +95,54 @@ def write_private(path, value):
             os.replace(temp, path)
         finally:
             temp.unlink(missing_ok=True)
+
+
+def wake_model_path(profile):
+    digest = profile.get("sha256") if isinstance(profile, dict) else None
+    if not isinstance(digest, str) or len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+        raise ValueError("Invalid model digest.")
+    return PRIVATE / f"wake-{digest}.onnx"
+
+
+def validate_wake(profile, model):
+    path = wake_model_path(profile)
+    phrase, threshold = profile.get("phrase"), profile.get("threshold")
+    frontend = {name: hashlib.sha256((VENDOR / "model" / name).read_bytes()).hexdigest()
+                for name in ("melspectrogram.onnx", "embedding_model.onnx")}
+    expected = dict(backend="onnx", model_path="wake.onnx", sample_rate=16000,
+                    window_seconds=2, input_scale=1., stride_duration=.08, cooldown_sec=2.,
+                    frontend=frontend, sha256=hashlib.sha256(model).hexdigest())
+    if (not model or any(profile.get(k) != v for k, v in expected.items())
+            or not isinstance(phrase, str) or not 1 <= len(phrase.strip()) <= 64
+            or not phrase.isprintable() or not isinstance(threshold, (float, int))
+            or not .05 <= threshold <= .99):
+        raise ValueError("Incompatible Wake Word Trainer export.")
+    return phrase.strip(), dict(model_path=str(path), threshold=threshold, input_scale=1.,
+                                stride_duration=.08, cooldown_sec=2.)
+
+
+def read_custom_wake():
+    profile = json.loads((PRIVATE / "custom-wake.json").read_text())
+    return validate_wake(profile, wake_model_path(profile).read_bytes())
+
+
+def install_wake(archive):
+    """Install a trusted local Trainer export without extracting archive paths."""
+    settings = read_settings()
+    if not settings:
+        raise ValueError("Enable GPT-Live first.")
+    with zipfile.ZipFile(archive) as z:
+        if (sorted(z.namelist()) != ["profile.json", "wake.onnx"]
+                or z.getinfo("profile.json").file_size > 65536
+                or z.getinfo("wake.onnx").file_size > 1048576):
+            raise ValueError("Invalid Wake Word Trainer archive.")
+        profile, model = json.loads(z.read("profile.json")), z.read("wake.onnx")
+    phrase, _ = validate_wake(profile, model)
+    # Publish the profile only after its content-addressed model is complete.
+    write_private(wake_model_path(profile), model)
+    write_private(PRIVATE / "custom-wake.json", json.dumps(profile))
+    write_private(SETTINGS, json.dumps(dict(settings, wake="custom")))
+    return phrase
 
 
 def select_provider(config, current, choice):

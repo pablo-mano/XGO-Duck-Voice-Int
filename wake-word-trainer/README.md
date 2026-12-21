@@ -20,7 +20,7 @@ Na nowym komputerze do pierwszej instalacji potrzebne są narzędzie `uv` i inte
 4. Wybierz rozmiar treningu. 480 wariantów wystarczy do wstępnej próby. **2 400** to dobry punkt startowy. Opcja Zosia używa polskiego głosu macOS i dodaje przykłady z różnym tempem oraz inne zdania. Działa też bez własnych nagrań, ale wynik wymaga sprawdzenia na ludzkim głosie. Bez syntezy wymagane są co najmniej cztery nagrania w każdej grupie.
 5. Kliknij **Trenuj model**. Poprzedni model pozostaje dostępny na dysku do czasu pomyślnego zakończenia treningu.
 6. Użyj **Testuj głosem** przez 4 s lub **Testuj plik**. Sprawdź nowe nagrania, w tym podobne frazy. Wynik to maksymalna wartość detektora w nagraniu. Nie jest to skalibrowane prawdopodobieństwo. Jeśli zwykła mowa wybudza model, dodaj podobne przykłady do grupy negatywnej i ponów trening. Jeśli wybudzenia są zbyt rzadkie, spróbuj niższego progu.
-7. **Pobierz model ZIP** zapisuje model i aktualny próg. Trener nie wysyła niczego na robota. Aktualny GPT-Live ma stałą listę haseł. Dla nowej frazy potrzebne będzie dodanie profilu po stronie aplikacji XGO.
+7. **Pobierz model ZIP** zapisuje model i aktualny próg. Trener nie wysyła niczego na robota. Skopiuj własny ZIP na robota. Przy wybranym GPT-Live w katalogu aplikacji uruchom `python3 tools/live-voice.py install-wake /ścieżka/do/modelu.zip` i zrestartuj aplikację. Sprawdź hasło w Link AI. Aby wrócić do „Hey Ducky”, użyj `python3 tools/live-voice.py enable --language pl --wake hey-ducky` i zrestartuj aplikację.
 
 ## Jak interpretować wynik
 

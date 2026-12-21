@@ -5,6 +5,7 @@ import getpass
 import json
 import socket
 import sys
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
@@ -18,6 +19,7 @@ def main():
     enable.add_argument("--language", choices=live.LANGUAGES, default="pl")
     enable.add_argument("--wake", choices=live.WAKE, default="hey-ducky")
     enable.add_argument("--set-key", action="store_true", help="Prompt privately and save a new key")
+    commands.add_parser("install-wake", help="Activate a trusted Wake Word Trainer ZIP after restart").add_argument("archive")
     commands.add_parser("disable", help="Restore stock voice after restarting the App")
     commands.add_parser("language", help="Select language for next conversation").add_argument(
         "code", choices=live.LANGUAGES)
@@ -25,7 +27,11 @@ def main():
         commands.add_parser(name)
     args = parser.parse_args()
     try:
-        if args.command == "enable":
+        if args.command == "install-wake":
+            print("Restart the App to activate", live.install_wake(args.archive))
+        elif args.command == "enable":
+            if args.wake == "custom":
+                live.read_custom_wake()
             if args.set_key:
                 if not sys.stdin.isatty():
                     parser.error("Use an interactive terminal to enter a key.")
@@ -49,7 +55,7 @@ def main():
                 if "error" in result:
                     parser.error(result["error"])
                 print(json.dumps(result, ensure_ascii=False))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
         parser.error(f"{type(exc).__name__}. Check App directory, voice status, permissions and USB audio.")
 
 
