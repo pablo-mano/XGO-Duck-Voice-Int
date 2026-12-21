@@ -48,7 +48,7 @@ class Runtime:
         self.transition = asyncio.Lock()
         self.stop = asyncio.Event()
         self.motion_lock = threading.Lock()
-        self.live_motion = False  # Explicit permission for this process only.
+        self.live_motion = self.live_travel = False  # Explicit permission for this process only.
         self.info_lock = threading.Lock()
         self.info = dict(state='starting', message='', bound=None)
         self.next_attempt = 0.
@@ -77,6 +77,7 @@ class Runtime:
         with self.info_lock:
             return dict(self.info, provider='openai-live' if self.live is not None else 'xgo',
                         live=dict(self.live, model=live_voice.MODEL, motion_enabled=self.live_motion,
+                                  travel_enabled=self.live_travel,
                                   last_error=getattr(self.app, 'last_error', None),
                                   active_language=getattr(self.app, 'active_language', None),
                                   wake_phrase=phrase) if self.live else None,
@@ -320,23 +321,26 @@ class Runtime:
                     profile = live_voice.validate_personality(body)
                     live_voice.write_private(live_voice.PERSONALITY, json.dumps(profile, ensure_ascii=False))
                 return live_voice.personality_panel(self.live['language'])
-        if method == 'POST' and path in ('/live/enabled', '/live/motion'):
-            if not self.live and (path == '/live/motion' or self.live is not None):
+        if method == 'POST' and path in ('/live/enabled', '/live/motion', '/live/travel'):
+            if not self.live and (path != '/live/enabled' or self.live is not None):
                 raise ValueError('GPT-Live is not configured.')
             if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
                 raise ValueError('Expected a boolean enabled flag.')
             self.config.region_status()  # Refuse to overwrite malformed settings.
             with self.motion_lock:
-                if path == '/live/motion':
+                if path != '/live/enabled':
                     if body['enabled'] and (getattr(self, 'switching', False) or not self.config.get()['enabled']
                                             or self.status()['state'] != 'idle'):
                         raise ValueError('Enable voice and wait for idle before allowing motion.')
-                    self.live_motion = body['enabled']
-                    if not self.live_motion and self.connected():
+                    if path == '/live/travel':
+                        self.live_travel = body['enabled']
+                    else:
+                        self.live_motion = body['enabled']
+                    if not body['enabled'] and self.connected():
                         request(self.motion_port, self.token, '/cancel', {}, .5)
-                    return {'enabled': self.live_motion}
+                    return {'enabled': body['enabled']}
                 if not body['enabled']:
-                    self.live_motion = False
+                    self.live_motion = self.live_travel = False
                 saved = self.config.update(body)
                 return {'enabled': saved['enabled']}
         if method == 'POST' and path == '/provider':
@@ -348,7 +352,7 @@ class Runtime:
                     raise ValueError('Voice service restarting.')
                 result = live_voice.select_provider(self.config, self.live, choice)
                 if (choice == 'live') != (self.live is not None) or self.live == {}:
-                    self.live_motion = False
+                    self.live_motion = self.live_travel = False
                     self.switching = True
                     # The supervisor starts a fresh child with the selected onboarding policy.
                     self.loop.call_soon_threadsafe(self.stop.set)

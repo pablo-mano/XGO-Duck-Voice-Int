@@ -1,6 +1,6 @@
 /* Display the saved service region and allow the user to choose another. */
 (() => {
-  const ids=['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail'];
+  const ids=['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','liveTravelSwitch','liveTravelLabel','liveTravelState','liveTravelHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail'];
   const el=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   if(Object.values(el).some(value=>!value))return;
   const t=(key,values)=>window.DuckI18n.t(key,values);
@@ -115,7 +115,7 @@
   function render(){
     const live=snapshot?.provider==='openai-live';
     el.bindingDialog.dataset.live=String(live);
-    el.liveMotionHint.hidden=!live;
+    el.liveMotionHint.hidden=el.liveTravelHint.hidden=!live;
     const zh=window.DuckI18n.language==='zh';
     const settings=snapshot?.live;
     renderPersona(live,zh,settings?.language);
@@ -148,7 +148,17 @@
       const language=(settings?.active_language||settings?.language)?.toUpperCase()||'—';
       const wake=settings?.wake_phrase||(zh?'手动':'Manual');
       const armed=settings?.motion_enabled===true;
-      el.liveMotionLabel.textContent=zh?'语音动作':'Voice movement';
+      el.liveMotionLabel.textContent=zh?'经典动作':'Classic actions';
+      const travel=settings?.travel_enabled===true;
+      const pl=language==='PL'||language==='AUTO';
+      el.liveTravelLabel.textContent=zh?'行走和转向':pl?'Chodzenie i obracanie':'Walking and turning';
+      el.liveTravelSwitch.disabled=unknown||pending||off||(!travel&&snapshot.state!=='idle');
+      el.liveTravelState.textContent=unknown?'—':travel?(zh?'开启':'On'):offLabel;
+      el.liveTravelSwitch.setAttribute('aria-checked',String(travel));
+      el.liveTravelHint.textContent=zh?
+        '先站稳，清空周围。每次 0.8 秒，每段对话最多 3 次。可说“停止”。':
+        pl?'Kropka musi już stać na wolnej, równej podłodze. Każdy w pobliżu może wydać komendę. „Idź do przodu”, „cofnij się”, „obróć się w lewo” lub „w prawo”. Jeden ruch trwa 0,8 s. Do 3 ruchów na rozmowę. „Stop” działa poza limitem.':
+        'Stand first on a clear, level floor. Anyone nearby can trigger movement. Walk forward or back, turn left or right. One 0.8 s movement per request, up to 3 per conversation. Stop is always available.';
       el.liveMotionSwitch.disabled=unknown||pending||off||(!armed&&snapshot.state!=='idle');
       el.liveMotionState.textContent=unknown?'—':armed?(zh?'开启':'On'):offLabel;
       el.liveMotionSwitch.setAttribute('aria-checked',String(armed));
@@ -213,12 +223,13 @@
       if(current===generation&&el.bindingDialog.open){if(snapshot?.provider!=='openai-live')snapshot=null;failed=true;render();}
     }finally{clearTimeout(timeout);if(current===generation)request=null;}
   }
-  async function toggleLive(motion=false){
-    const button=motion?el.liveMotionSwitch:el.liveVoiceSwitch;
+  async function toggleLive(setting,button){
+    const motion=setting!=='enabled';
     if((motion&&snapshot?.provider!=='openai-live')||saving||button.disabled)return;
-    const enabled=motion?!snapshot.live.motion_enabled:!snapshot.enabled;
+    const key=setting+'_enabled';
+    const enabled=motion?!snapshot.live[key]:!snapshot.enabled;
     if(motion&&enabled&&window.DuckRemoteNotice?.allow()===false)return;
-    const path=motion?'/api/voice/live/motion':'/api/voice/live/enabled';
+    const path='/api/voice/live/'+setting;
     request?.abort();++generation;saving=true;liveSaveFailed=false;render();
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);
     try{
@@ -227,7 +238,7 @@
         body:JSON.stringify({enabled}),signal:controller.signal
       }));
       if(saved.enabled!==enabled)throw Error('Voice setting not saved');
-      if(motion)snapshot.live.motion_enabled=enabled;
+      if(motion)snapshot.live[key]=enabled;
       else snapshot={...snapshot,enabled};
     }catch(error){liveSaveFailed=true;}
     finally{
@@ -235,8 +246,9 @@
       if(el.bindingDialog.open)await refresh();else await headerRegion();
     }
   }
-  el.liveVoiceSwitch.addEventListener('click',()=>toggleLive());
-  el.liveMotionSwitch.addEventListener('click',()=>toggleLive(true));
+  el.liveVoiceSwitch.addEventListener('click',()=>toggleLive('enabled',el.liveVoiceSwitch));
+  el.liveMotionSwitch.addEventListener('click',()=>toggleLive('motion',el.liveMotionSwitch));
+  el.liveTravelSwitch.addEventListener('click',()=>toggleLive('travel',el.liveTravelSwitch));
   async function select(value){
     if(saving||failed||!changed(value)){render();return;}
     const provider=value==='live'||snapshot?.provider==='openai-live';

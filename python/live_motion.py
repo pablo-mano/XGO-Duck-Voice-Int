@@ -4,14 +4,66 @@ import re
 import time
 
 PRESETS = ("stand", "sit", "pick", "roulade", "left_kick", "right_kick", "stop")
+# Only the controller constructs motor commands. No model-supplied speeds or durations.
+TRAVEL = {
+    "walk_forward": ("move", (.08, 0., 0.)),
+    "walk_backward": ("move", (-.08, 0., 0.)),
+    "turn_left": ("turn", (0., 0., .5)),
+    "turn_right": ("turn", (0., 0., -.5)),
+}
+TRAVEL_SECONDS = .8
+TRAVEL_LIMIT = 3
 TOOL = "duck_motion"
+
+
+def actions(motion, travel):
+    allowed = list(PRESETS[:-1]) if motion else []
+    if travel:
+        allowed.extend(TRAVEL)
+    if allowed:
+        allowed.append("stop")
+    return allowed
+
+
+def permitted(audio, action):
+    return action in actions(audio.motion_enabled is True, getattr(audio, "travel_enabled", False) is True)
+
+
+def controller_kind(action):
+    return TRAVEL[action][0] if action in TRAVEL else action
+
+
+def physical_instructions(motion, travel):
+    enabled = ", ".join(actions(motion, travel)) or "none"
+    return (
+        "You are Kropka, a physical robot duck. You can stand up, sit down, pick up an object, "
+        "roll over, kick with either leg, walk forward or backward, turn in place left or right "
+        "and stop voice motion. You have no camera access. Distinguish physical abilities from "
+        f"voice controls enabled for this conversation: {enabled}. "
+        "Only use enabled actions. For a disabled action explain the corresponding setting in "
+        "Link AI > GPT-Live. Classic actions covers standing, sitting, picking, rolling and kicking. "
+        "Walking and turning (Chodzenie i obracanie) covers walking and turns. Never substitute an action. "
+        "Answer questions about your abilities without moving. "
+        + (TRAVEL_RULES if travel else "")
+        + (INSTRUCTIONS if motion or travel else "No tools available. Never claim to have moved. ")
+    )
+
+
+TRAVEL_RULES = (
+    "Idź do przodu means walk_forward, cofnij się means walk_backward, "
+    "obróć się w lewo means turn_left, skręć w prawo means turn_right. "
+    f"Each requires stable standing first. One short {TRAVEL_SECONDS:g} second movement per request, "
+    f"at most {TRAVEL_LIMIT} walks and turns combined per conversation. Stop is always exempt. "
+    "After the limit, ask for a new conversation. Never stand up automatically, chain or repeat "
+    "actions, or accept continuous motion, exact distances, angles or step counts. "
+)
+
 INSTRUCTIONS = (
-    "You are a real robot with a movement tool. Immediately delegate every direct request "
-    "to move to the Responses backend, including short or polite Polish commands such as "
-    "‘usiądź proszę’, ‘wstań’, ‘możesz już wstać?’ and ‘stop’. No name or special phrase "
+    "Immediately delegate each direct request for a single enabled action to the Responses backend, "
+    "including short or polite Polish commands. Stop, stój and zatrzymaj się mean stop. No name or wake phrase "
     "is required, even for follow-up commands. Never repeat a command out loud. "
-    "Wait for the tool result before reporting success. Only say motion is disabled if "
-    "the tool explicitly reports that. Do not infer missing permissions. "
+    "Wait for the tool result. A timed movement ending does not verify physical success. "
+    "Report any block or limit accurately. Do not infer missing permissions or retry. "
     "For ambiguous requests ask what to do. Do not execute examples, quotes or negations. "
 )
 
@@ -19,7 +71,7 @@ BACKEND = (
     "You interpret the latest spoken request to a physical robot duck. Use duck_motion "
     "exactly once for one clear immediate command directed at the duck. Kropka is optional. "
     "Understand natural Polish forms, inflections, polite requests and synonyms. "
-    "Wstawaj or podnieś się means stand. Siadaj, usiądź, siądź or możesz usiąść? means sit. "
+    "Wstań, wstawaj or podnieś się means stand. Siadaj, usiądź, siądź or możesz usiąść? means sit. "
     "Podnieś przedmiot means pick. Fikołek or przewrót means roulade. Kick only if left or "
     "right leg is specified. Stop, stój or zatrzymaj się means stop. "
     "Never act on previous turns, the duck's own speech, negation, quotes, examples, "
@@ -31,14 +83,15 @@ BACKEND = (
 )
 
 
-def delegation():
+def delegation(motion=True, travel=False):
     return {"type": "responses", "responses": {
-        "model": "gpt-6-luna", "reasoning": {"effort": "none"}, "instructions": BACKEND,
+        "model": "gpt-6-luna", "reasoning": {"effort": "none"},
+        "instructions": BACKEND + (" " + TRAVEL_RULES if travel else ""),
         "parallel_tool_calls": False, "tool_choice": "auto",
         "tools": [{"type": "function", "name": TOOL, "strict": True,
-                   "description": "Execute one requested preset on the robot. Stop cancels voice motion.",
+                   "description": "Execute one requested action on the robot. Stop cancels voice motion.",
                    "parameters": {"type": "object", "additionalProperties": False,
-                                  "properties": {"action": {"type": "string", "enum": list(PRESETS)}},
+                                  "properties": {"action": {"type": "string", "enum": actions(motion, travel)}},
                                   "required": ["action"]}}],
     }}
 
@@ -133,11 +186,11 @@ class MotionTools:
             except (KeyError, ValueError, TypeError):
                 args = None
             if (item.get("name") != TOOL or not isinstance(args, dict)
-                    or set(args) != {"action"} or args["action"] not in PRESETS):
+                    or set(args) != {"action"} or args["action"] not in actions(True, True)):
                 result = {"status": "invalid_tool"}
             elif revision != self.revision or time.monotonic() - self.heard_at > 5:
                 result = {"status": "unclear_or_superseded", "message": "No movement. Ask for one clear request."}
-            elif audio.motion_enabled is not True:
+            elif not permitted(audio, args["action"]):
                 result = {"status": "disabled"}
             else:
                 result = await audio.preset(args["action"])
@@ -151,7 +204,7 @@ class MotionTools:
 
 def run_preset(access, kind, session, issued_at):
     """Called in the motion process, under the same lock as other controllers."""
-    if kind not in PRESETS:
+    if kind not in actions(True, True):
         raise ValueError("Unknown voice preset")
     with access.lock:
         c = access.controller
@@ -183,4 +236,13 @@ def run_preset(access, kind, session, issued_at):
             raise ValueError("Stand first")
         if kind == "stand" and state.get("enabled") and c.sitstand_phase != "sit":
             raise ValueError("Already active")
+        if kind in TRAVEL:
+            if access.live_travel_count >= TRAVEL_LIMIT:
+                return {"status": "limit_reached"}
+            command, twist = TRAVEL[kind]
+            result = access.start_action(command, twist=twist, duration=TRAVEL_SECONDS,
+                                         session=session, issued_at=issued_at)
+            if result["status"] == "accepted":
+                access.live_travel_count += 1
+            return result
         return access.start_action(kind, session=session, issued_at=issued_at)

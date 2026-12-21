@@ -13,7 +13,7 @@ class Element extends EventTarget {
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const wakePhrases={cn:'小鸭小鸭',global:'Hey Ducky'};
 function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
-  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail','bindingIntro'].map(id=>[id,new Element()]));
+  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','liveTravelSwitch','liveTravelLabel','liveTravelState','liveTravelHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail','bindingIntro'].map(id=>[id,new Element()]));
   elements.livePersona=Object.assign(new Element(),{hidden:true});
   for(const id of ['Title','VoiceLabel','PromptLabel','Hint','Save','Reset','Retry','Voice','Prompt','Count','Message'])
     elements['persona'+id]=new Element();
@@ -175,6 +175,11 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   assert.equal(toggle.attributes['aria-checked'],'true');
   live.override((url,options)=>{
     if(options.method!=='POST')return;
+    if(url==='/api/voice/live/travel'){
+      const {enabled}=JSON.parse(options.body);
+      live.state.voice.live.travel_enabled=enabled;
+      return Promise.resolve({ok:true,json:async()=>({enabled})});
+    }
     if(url==='/api/voice/live/motion'){
       const {enabled}=JSON.parse(options.body);
       live.state.voice.live.motion_enabled=enabled;
@@ -198,7 +203,13 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   const move=live.elements.liveMotionSwitch;
   live.window.DuckRemoteNotice={allow:()=>false};
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');
+  const travel=live.elements.liveTravelSwitch;
+  travel.click();await tick();assert.equal(travel.attributes['aria-checked'],'false');
   live.window.DuckRemoteNotice.allow=()=>true;
+  travel.click();await tick();assert.equal(travel.attributes['aria-checked'],'true');
+  assert.equal(move.attributes['aria-checked'],'false');
+  assert.match(live.elements.liveTravelHint.textContent,/0,8 s.*3 ruchów/);
+  travel.click();await tick();assert.equal(travel.attributes['aria-checked'],'false');
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'true');
   assert.match(live.elements.liveMotionHint.textContent,/No name needed.*Możesz wstać/);
   move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');

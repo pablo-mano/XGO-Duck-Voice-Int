@@ -104,6 +104,34 @@ class VoiceMotionTest(unittest.TestCase):
         manager.add_thing(DuckThing(server.server.server_port, 'test-token', session=101, clock=lambda: self.now))
         return McpServer(manager)
 
+    def test_live_travel_is_bounded_per_session_and_stop_is_exempt(self):
+        from live_motion import run_preset
+        self.motion_status.update(imu_ok=True, calibration={'requires_centering': False},
+                                  imu_calibration={'calibrated': True})
+        self.c.twist = [0., 0., 0.]
+        for name, twist in [('walk_forward', [.08, 0, 0]), ('walk_backward', [-.08, 0, 0]),
+                            ('turn_left', [0, 0, .5])]:
+            result = run_preset(self.access, name, 101, self.now)
+            self.assertEqual(result['status'], 'accepted')
+            self.assertEqual(result['duration_s'], .8)
+            self.assertEqual(self.c.twist, twist)
+            with self.assertRaisesRegex(ValueError, 'busy'):
+                run_preset(self.access, name, 101, self.now)
+            self.assertFalse(self.access.pending)
+            if name == 'turn_left':
+                self.assertEqual(run_preset(self.access, 'stop', 101, self.now)['status'], 'completed')
+            self.advance(.9)
+            self.assertFalse(any(self.c.twist))
+        self.assertEqual(run_preset(self.access, 'turn_right', 101, self.now)['status'], 'limit_reached')
+        self.assertFalse(any(self.c.twist))
+        self.access.heartbeat(102)
+        with self.assertRaisesRegex(ValueError, 'session'):
+            run_preset(self.access, 'turn_right', 101, self.now)
+        run_preset(self.access, 'turn_right', 102, self.now)
+        self.assertEqual(self.c.twist, [0., 0., -.5])
+        self.access.heartbeat(None)
+        self.assertFalse(any(self.c.twist))
+
     def test_live_preset_refuses_gamepad_and_unready_stand(self):
         from live_motion import run_preset
         self.c.mode = 'off'
@@ -115,7 +143,7 @@ class VoiceMotionTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_preset(self.access, 'stand', 101, self.now)
         self.access.gamepad = None
-        for kind in ['torque_off', 'sit', 'left_kick', 'move']:
+        for kind in ['torque_off', 'sit', 'left_kick', 'move', 'walk_forward', 'turn_left']:
             with self.assertRaises(ValueError):
                 run_preset(self.access, kind, 101, self.now)
         with self.assertRaises(ValueError):

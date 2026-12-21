@@ -117,6 +117,18 @@ class VoiceRegionTest(unittest.TestCase):
         self.assertEqual(client.post('/api/voice/region',content=b'x'*1025,headers={'X-Device-Test':'1'}).status_code,413)
         voice.call.assert_not_called();self.assertFalse(self.config.path.exists())
 
+    def test_travel_has_separate_protected_switch(self):
+        client, voice = self.client()
+        url = '/api/voice/live/travel'
+        headers = {'X-Device-Test': '1', 'Origin': 'http://testserver'}
+        body = {'enabled': True}
+        self.assertEqual(client.post(url, json=body).status_code, 403)
+        self.assertEqual(client.post(url, json=dict(body, duration=5), headers=headers).status_code, 400)
+        voice.call.assert_not_called()
+        voice.call.side_effect = lambda path, data: data
+        self.assertEqual(client.post(url, json=body, headers=headers).json(), body)
+        voice.call.assert_called_once_with('/live/travel', body)
+
     def test_live_switch_only_accepts_one_boolean_via_same_origin_ipc(self):
         client,voice=self.client()
         url='/api/voice/live/enabled'

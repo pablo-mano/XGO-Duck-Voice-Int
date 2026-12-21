@@ -5,6 +5,7 @@ import json
 import time
 
 import live_voice as live
+from live_motion import controller_kind, permitted
 from local_ipc import request
 from audio_devices import CaptureGain, aec_playback_transform
 from voice_application import WAKE_CUE
@@ -126,12 +127,16 @@ class LiveApplication:
     def motion_enabled(self):
         return self.runtime.live_motion is True
 
+    @property
+    def travel_enabled(self):
+        return self.runtime.live_travel is True
+
     async def preset(self, kind):
         session, issued = self._duck_session, time.monotonic()
 
         def submit():
             with self.runtime.motion_lock:
-                if not self.motion_enabled:
+                if not permitted(self, kind):
                     return {"status": "disabled"}
                 if (not self.connected or self._closing or session is None
                         or session != self._duck_session or not self.runtime.config.get()['enabled']):
@@ -164,7 +169,7 @@ class LiveApplication:
                 break
             control = state["control"]
             for job in [control["action"], *control["recent_actions"]]:
-                if not job or job["id"] != result["action_id"] or job["kind"] != kind:
+                if not job or job["id"] != result["action_id"] or job["kind"] != controller_kind(kind):
                     continue
                 status = job["state"]
                 if status == "completed":

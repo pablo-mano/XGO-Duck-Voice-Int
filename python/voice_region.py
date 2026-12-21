@@ -69,6 +69,9 @@ def register_voice_region(ui, voice, config):
     async def set_live_motion(request: Request):
         return await submit(request, '/live/motion')
 
+    async def set_live_travel(request: Request):
+        return await submit(request, '/live/travel')
+
     async def get_personality(request: Request):
         return await submit(request, '/live/personality', read_only=True)
 
@@ -79,6 +82,7 @@ def register_voice_region(ui, voice, config):
     ui.expose_api('POST', '/api/voice/live/personality', set_personality)
     ui.expose_api('POST', '/api/voice/provider', set_provider)
     ui.expose_api('POST', '/api/voice/live/motion', set_live_motion)
+    ui.expose_api('POST', '/api/voice/live/travel', set_live_travel)
     ui.expose_api('POST', '/api/voice/live/enabled', set_live_enabled)
     ui.expose_api('GET', '/api/voice/region', read)
     ui.expose_api('POST', '/api/voice/region', write)

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from app_paths import PRIVATE, VENDOR
-from live_motion import INSTRUCTIONS, MotionTools, delegation
+from live_motion import MotionTools, delegation, physical_instructions
 
 MODEL = "gpt-live-1.2"
 URL = "wss://api.openai.com/v1/live/sessions"
@@ -179,7 +179,7 @@ def api_key():
     return key
 
 
-def start_event(language, motion=False, personality=None):
+def start_event(language, motion=False, personality=None, travel=False):
     profile = (validate_personality(personality) if personality is not None else
                dict(voice=DEFAULT_VOICE, prompt=""))
     prompt = profile["prompt"] or default_prompt(language)
@@ -197,11 +197,10 @@ def start_event(language, motion=False, personality=None):
         "model": MODEL, "store": False, "speech_eagerness": "medium",
         "instructions": (
             prompt + "\n\nWait for the human to speak. Ask for clarification when uncertain. "
-            + (INSTRUCTIONS if motion else
-                "You have no tools, camera or motor controls. Never claim to have performed actions. ") + rule
+            + physical_instructions(motion, travel) + rule
         ),
         "audio": {"format": {"type": "audio/pcm", "rate": 16000}, "output": {"voice": profile["voice"]}},
-        "delegation": delegation() if motion else {"type": "client"},
+        "delegation": delegation(motion, travel) if motion or travel else {"type": "client"},
     }}
 
 
@@ -215,7 +214,9 @@ async def converse(language, audio, *, idle=30, limit=300):
 
 
 async def stream(ws, language, audio, idle, limit):
-    tools = MotionTools() if getattr(audio, "motion_enabled", False) is True else None
+    motion = getattr(audio, "motion_enabled", False) is True
+    travel = getattr(audio, "travel_enabled", False) is True
+    tools = MotionTools() if motion or travel else None
 
     async def send(event):
         await ws.send(json.dumps(event))
@@ -280,7 +281,7 @@ async def stream(ws, language, audio, idle, limit):
                 return
             await asyncio.sleep(left)
 
-    await send(start_event(language, motion=tools is not None, personality=read_personality()))
+    await send(start_event(language, motion=motion, travel=travel, personality=read_personality()))
     async with asyncio.timeout(10):
         if json.loads(await ws.recv())["type"] != "session.started":
             raise RuntimeError("Live session rejected")

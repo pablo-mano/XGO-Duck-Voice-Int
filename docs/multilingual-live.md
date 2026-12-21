@@ -54,7 +54,7 @@ The language, wake word, movement permission and tool definitions remain separat
 
 ## Voice movement
 
-This option is off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, turn **Voice movement** on and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.
+Both motion switches in **Link AI → GPT-Live** are independent and off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, enable **Classic actions** for standing, sitting and other presets or **Walking and turning** for short travel, or both, and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.
 
 Say your wake phrase (default **Hey Ducky**), wait for the quack, and ask for one action at a time. During the conversation the name “Kropka” is optional. Wake Duck again after the session ends. Wait for Duck to stand steady before asking for another action.
 
@@ -66,11 +66,17 @@ Say your wake phrase (default **Hey Ducky**), wait for the quack, and ask for on
 | zrób przewrót | roll over | Roll |
 | kopnij lewą nogą | kick left | Left kick |
 | kopnij prawą nogą | kick right | Right kick |
-| Stop | Stop | Cancel voice motion |
+| Idź do przodu | Walk forward | Walk forward |
+| Cofnij się | Back up | Walk backward |
+| Obróć się w lewo | Turn left | Turn left in place |
+| Skręć w prawo | Turn right | Turn right in place |
+| Stój | Stop | Cancel voice motion |
 
-With voice movement enabled, GPT-Live uses [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=responses) to send requests to GPT-6 Luna. This can incur additional API charges. The model interprets natural speech and calls `duck_motion` with one of the seven actions above. Only the action and a limited controller result are returned by the tool. With movement disabled at session start, no motion tools are registered.
+For Polish or automatic voice language, look for **Chodzenie i obracanie**. Duck must already be standing steadily. Use the cockpit to stand if classic actions are off. Each walking or turning command requests one 0.8 second movement. The controller accepts at most three of these in total per conversation. Start a new conversation to reset the count. Stop remains available with either switch on, even after the limit. Exact step counts, angles, distances and continuous movement are unsupported. The system instructions describe physical abilities and enabled controls separately, even with a custom personality.
 
-The controller checks permission, input freshness, battery, calibration, gamepad activity and robot readiness. Duplicate tool calls, arbitrary parameters, queues, walking commands and torque release are excluded. The app checks the action ID for completion. Standing needs stable feedback, while a timed action ending does not prove physical success. A missed or delayed call can leave Duck still. Speech recognition and intent detection can make mistakes. Anyone nearby can trigger movement. Keep cockpit controls within reach. Voice Stop is not an emergency stop. Support Duck before releasing torque.
+With voice movement enabled, GPT-Live uses [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=responses) to send requests to GPT-6 Luna. This can incur additional API charges. The model interprets natural speech and calls `duck_motion` with one of the enabled actions above. Only the action and a limited controller result are returned by the tool. With movement disabled at session start, no motion tools are registered.
+
+The controller checks permission, input freshness, battery, calibration, gamepad activity and robot readiness. Duplicate tool calls, arbitrary parameters, queues, model-selected speeds or durations and torque release are excluded. The app checks the action ID for completion. Standing needs stable feedback, while a timed action ending does not prove physical success. A missed or delayed call can leave Duck still. Speech recognition and intent detection can make mistakes. Anyone nearby can trigger movement. Keep cockpit controls within reach. Voice Stop is not an emergency stop. Support Duck before releasing torque.
 
 ## First conversation
 

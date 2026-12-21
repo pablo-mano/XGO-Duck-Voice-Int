@@ -96,6 +96,49 @@ class SettingsTest(unittest.TestCase):
         self.assertNotIn("torque_off", PRESETS)
         self.assertEqual(live.start_event("pl")["session"]["delegation"], {"type": "client"})
 
+    def test_independent_travel_schema_and_capabilities_with_custom_personality(self):
+        for classic in (False, True):
+            session = live.start_event("pl", motion=classic, travel=True,
+                                       personality=dict(voice="marin", prompt="Bądź pogodna."))["session"]
+            backend = session["delegation"]["responses"]
+            tool, = backend["tools"]
+            enum = tool["parameters"]["properties"]["action"]["enum"]
+            self.assertEqual("stand" in enum, classic)
+            self.assertTrue({"walk_forward", "walk_backward", "turn_left", "turn_right", "stop"} <= set(enum))
+            self.assertFalse(tool["parameters"]["additionalProperties"])
+            self.assertFalse(backend["parallel_tool_calls"])
+            for instruction in (session["instructions"], backend["instructions"]):
+                self.assertIn("cofnij się", instruction)
+                self.assertIn("at most 3", instruction)
+            self.assertIn("Bądź pogodna.", session["instructions"])
+        off = live.start_event("pl")["session"]["instructions"]
+        self.assertIn("stand up, sit down", off)
+        self.assertIn("walk forward", off)
+        self.assertIn("conversation: none", off)
+
+    def test_travel_permission_is_volatile_and_idle_only(self):
+        target = Mock(live={"language": "pl"}, live_motion=False, live_travel=False, switching=False,
+                      motion_lock=threading.Lock())
+        target.config.get.return_value = {"enabled": True}
+        target.status.return_value = {"state": "listening"}
+        def toggle(value):
+            return Runtime.dispatch(target, "POST", "/live/travel", {"enabled": value})
+        with self.assertRaises(ValueError):
+            toggle(True)
+        target.status.return_value = {"state": "idle"}
+        with self.assertRaises(ValueError):
+            toggle(1)
+        self.assertTrue(toggle(True)["enabled"])
+        self.assertFalse(target.live_motion)
+        target.status.return_value = {"state": "listening"}
+        with patch("voice_process.request") as ipc:
+            self.assertFalse(toggle(False)["enabled"])
+            self.assertEqual(ipc.call_args.args[2], "/cancel")
+        target.config.update.return_value = {"enabled": False}
+        target.live_motion = target.live_travel = True
+        Runtime.dispatch(target, "POST", "/live/enabled", {"enabled": False})
+        self.assertFalse(target.live_travel or target.live_motion)
+
     def test_presets_and_automatic_switching(self):
         for code, name in live.LANGUAGES.items():
             session = live.start_event(code)["session"]
@@ -285,6 +328,7 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         for params in [dict(text="Nie wstawaj"), dict(text="Powtórz „wstań”"), dict(offset=9000),
                        dict(response="other"), dict(text=""), dict(arguments="bad"),
                        dict(arguments='{"action":"stand","repeat":2}'), dict(arguments='{"action":"walk"}'),
+                       dict(arguments='{"action":"walk_forward"}'), dict(arguments='{"action":"turn_right","duration":5}'),
                        dict(name="other"), dict(disable=True), dict(correct=True), dict(expire=True),
                        dict(multiple=True)]:
             tools = live.MotionTools()
@@ -303,6 +347,33 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
                 tools.heard_at -= 6
             await tools.answer(*batch, audio, AsyncMock())
             audio.preset.assert_not_awaited()
+
+    async def test_travel_tool_and_revocation(self):
+        for text, action in [("Idź do przodu", "walk_forward"), ("Cofnij się", "walk_backward"),
+                             ("Obróć się w lewo", "turn_left"), ("Skręć w prawo", "turn_right"),
+                             ("Stój", "stop")]:
+            tools = live.MotionTools()
+            audio = Mock(motion_enabled=False, travel_enabled=True,
+                         preset=AsyncMock(return_value={"status": "completed"}))
+            for event in self.tool_events(text=text, arguments=json.dumps({"action": action})):
+                if event["type"] == "response.event":
+                    batch = tools.completed(event)
+                else:
+                    tools.observe(event)
+            await tools.answer(*batch, audio, AsyncMock())
+            audio.preset.assert_awaited_once_with(action)
+        app = LiveApplication.__new__(LiveApplication)
+        app.runtime = Mock(motion_lock=threading.Lock(), live_motion=False, live_travel=True)
+        app.runtime.config.get.return_value = {"enabled": True}
+        app._duck_session, app.connected, app._closing = 1, True, False
+        with patch("live_application.request", side_effect=[
+                dict(status="accepted", action_id=5, duration_s=.8),
+                dict(control=dict(action=dict(id=5, kind="turn", state="completed"), recent_actions=[]))]) as ipc:
+            self.assertEqual((await app.preset("stand"))["status"], "disabled")
+            self.assertEqual((await app.preset("turn_right"))["status"], "completed")
+            app.runtime.live_travel = False
+            self.assertEqual((await app.preset("turn_right"))["status"], "disabled")
+            self.assertEqual(ipc.call_count, 2)
 
     async def test_status_matches_only_this_action_and_distinguishes_rejections(self):
         runtime = Mock(motion_lock=threading.Lock(), live_motion=True)

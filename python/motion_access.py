@@ -65,6 +65,7 @@ class MotionAccess:
         self.lock = controller.lock
         self.voice_seen = float('-inf')
         self.voice_session = None
+        self.live_travel_count = 0
         self.voice_epoch = 0
         self.action = None
         self.gamepad = None
@@ -175,6 +176,7 @@ class MotionAccess:
                 self.remote_forward_stopped.clear()
                 self.remote_directions.clear()
                 self.voice_session = session
+                self.live_travel_count = 0
                 if session is not None:
                     self.voice_epoch = session
             self.voice_seen = self.clock()
