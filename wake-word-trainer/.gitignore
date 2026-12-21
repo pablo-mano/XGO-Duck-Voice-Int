@@ -1,0 +1,5 @@
+/workspace/
+*.wav
+*.aiff
+*.onnx
+*.zip

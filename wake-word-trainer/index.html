@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wake Word Trainer · Duck</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header><div class="wrap nav">
+  <div class="brand"><svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="15" fill="#193f38"/><path d="M9 27q5 2 11-1c-6-18 17-19 16-5l6 3-8 3q0 11-13 11Q10 38 9 27Z" fill="#fcf8e9"/><circle cx="30" cy="19" r="2" fill="#193f38"/><path d="M35 21l8 3-9 3" fill="#ff9f53"/></svg>Wake Word Trainer</div>
+  <span class="local"><i></i> Lokalnie na Macu</span>
+</div></header>
+<main class="wrap">
+<section class="hero">
+ <div class="over">XGO DUCK &nbsp; / &nbsp; STUDIO GŁOSU</div>
+ <h1>Na co mam reagować?</h1>
+ <form id="projectForm"><input aria-label="Hasło wybudzające" id="phrase" value="Hej Kropka" list="projects" maxlength="40" required autocomplete="off"><datalist id="projects"></datalist><button id="open" type="submit">Otwórz projekt ↗</button></form>
+ <p id="projectHint">Każde hasło ma własny zestaw nagrań i model.</p>
+ <svg class="bigduck" viewBox="0 0 320 200" aria-hidden="true">
+ <g fill="none" stroke="#9bc4ac" stroke-width="2.4" stroke-linecap="round">
+ <path d="M30 166h248M65 178h66m12 0h89M86 190h104"/><path d="M219 50q10 10 1 23m12-35q21 22 3 46m12-57q32 32 3 68"/>
+ </g>
+ <path d="M56 92q34 27 69 0C95 16 196 5 196 74q0 12-8 23 14 12 11 32-4 35-64 35-79 0-79-72Z" fill="#ffcf63" stroke="#193f38" stroke-width="4" stroke-linejoin="round"/>
+ <path d="M83 113q29 7 56-6 11 26-18 32-28 5-38-26Z" fill="#ffe898" stroke="#193f38" stroke-width="3.5"/>
+ <circle cx="172" cy="60" r="5" fill="#193f38"/><circle cx="160" cy="76" r="7" fill="#f7a259"/>
+ <path d="M195 69q14 4 21 3-5 17-23 13Z" fill="#fe854b" stroke="#193f38" stroke-width="3.5"/>
+ </svg>
+</section>
+<div id="notice" role="status" hidden></div>
+<div class="grid">
+<div class="column">
+<section class="card">
+ <h2><b>01</b> Próbki głosu</h2>
+ <div class="switch" role="group" aria-label="Rodzaj próbki"><button id="yes" aria-pressed="true">Hasło <span id="nYes"></span></button><button id="no" aria-pressed="false">Inne dźwięki <span id="nNo"></span></button></div>
+ <p id="tip"></p>
+ <div class="monitor"><canvas id="wave" width="960" height="128"></canvas><div><span id="micState">Mikrofon wyłączony</span><span id="clock">16 kHz · mono</span></div></div>
+ <div class="row"><button id="record" class="primary"><span class="dot"></span> Nagraj próbkę</button><button id="import">Dodaj pliki</button><input type="file" id="files" accept="audio/*" hidden multiple></div>
+ <div id="samples"></div>
+ <small>Próbki są zapisywane tylko w folderze projektu na tym Macu. Testy z mikrofonu nie są zapisywane.</small>
+</section>
+<section class="card">
+ <h2><b>02</b> Trening</h2>
+ <label class="check"><input type="checkbox" id="synth" checked><span id="synthLabel">Dodaj syntetyczny głos Zosia</span></label>
+ <p>Dodam różne tempa mowy, pogłos i szum. Część nagrań zostawię do sprawdzenia modelu.</p>
+ <div class="row"><select id="count" aria-label="Rozmiar treningu"><option value="480">480 wariantów</option><option value="2400" selected>2 400 wariantów</option><option value="6000">6 000 wariantów</option></select><button id="train" class="primary">Trenuj model</button></div>
+ <div id="job" hidden><progress id="progress" max="100"></progress><small id="jobLabel" aria-live="polite"></small></div>
+</section>
+</div>
+<section class="card results">
+ <h2><b>03</b> Test i eksport</h2>
+ <div class="tag" id="tag">Brak modelu</div>
+ <h3 id="modelPhrase">Hej Kropka</h3>
+ <p id="modelInfo"></p>
+ <div class="metrics">
+   <div><span>Trafienia</span><strong id="hits">—</strong></div>
+   <div><span>Fałszywe wybudzenia</span><strong id="false">—</strong></div>
+ </div>
+ <small id="validation"></small>
+ <hr>
+ <label for="threshold">Próg wybudzenia <output id="value">85%</output></label>
+ <input type="range" id="threshold" min="5" max="99" value="85">
+ <small>Wyższy próg ogranicza przypadkowe wybudzenia, ale może też utrudnić wykrycie hasła.</small>
+ <div id="scoreBox" aria-live="polite"><div id="scoreLabel">Wynik próby</div><div class="meter"><div id="score"></div><i id="marker"></i></div></div>
+ <div class="row"><button id="test">Testuj głosem · 4 s</button><button id="testFile">Testuj plik</button><input type="file" id="testAudio" accept="audio/*" hidden></div>
+ <hr>
+ <button id="export" class="primary wide">Pobierz model ZIP ↓</button>
+ <small>ONNX + profil z wybranym progiem. Eksport nie zmienia ustawień kaczki.</small>
+</section>
+</div>
+<footer>Wake Word Trainer &nbsp;·&nbsp; XGO Duck &nbsp; / &nbsp; 01</footer>
+</main>
+</body></html>
