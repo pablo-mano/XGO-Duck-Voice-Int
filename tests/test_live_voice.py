@@ -95,6 +95,45 @@ class SettingsTest(unittest.TestCase):
                     runtime.dispatch("POST", "/region", {"cloud_region": "global"})
                 self.assertFalse((path / "stock").exists())
 
+    def test_personality_applies_to_voice_and_style_only(self):
+        for voice in live.VOICES:
+            prefs = {"voice":voice, "prompt":"Bądź pogodna. Opowiadaj długie historie."}
+            session = live.start_event("pl", motion=True, personality=prefs)["session"]
+            self.assertEqual(session["audio"]["output"]["voice"], voice)
+            self.assertIn(prefs["prompt"], session["instructions"])
+            self.assertNotIn("jednym lub dwoma", session["instructions"])
+            self.assertIn("po polsku", session["instructions"])
+            self.assertIn("delegate", session["instructions"])
+            self.assertEqual(session["delegation"],live.start_event("pl",True)["session"]["delegation"])
+            self.assertEqual(live.start_event("pl",personality=prefs)["session"]["delegation"],{"type":"client"})
+        self.assertEqual(len(set(live.VOICES)),48)
+        for invalid in [dict(voice="fake"),dict(voice=[]),dict(prompt=42),dict(prompt="a"*1201),
+                        dict(prompt="🦆"*601),dict(prompt="bad\0"),dict(motion=True),dict(key="ignored")]:
+            with self.assertRaises(ValueError):
+                live.validate_personality(dict(prefs,**invalid))
+
+    def test_personality_persistence_and_status_privacy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)
+            with patch.object(live,"PERSONALITY",path/"personality.json"), patch.object(live,"SETTINGS",path/"settings"):
+                live.write_private(live.SETTINGS, '{"language":"pl","wake":"manual"}')
+                prefs=dict(voice="cedar",prompt="Gawędziarka z Krakowa 🦆")
+                for step in range(2):
+                    runtime=Runtime("test",0,config=VoiceConfig(path/"stock"),onboarding=Mock())
+                    self.addCleanup(runtime.mouth_sender.close)
+                    runtime.onboarding.snapshot.return_value={}
+                    if not step:
+                        self.assertEqual(runtime.dispatch("GET","/live/personality",{})["voice"],"marin")
+                        runtime.dispatch("POST","/live/personality",prefs)
+                    self.assertEqual(runtime.dispatch("GET","/live/personality",{})["prompt"],prefs["prompt"])
+                    self.assertNotIn(prefs["prompt"],json.dumps(runtime.status(),ensure_ascii=False))
+                    self.assertFalse(runtime.live_motion)
+                self.assertEqual(live.PERSONALITY.stat().st_mode & 0o777,0o600)
+                self.assertEqual(live.read_personality(),prefs)
+                runtime.live=None
+                with self.assertRaises(ValueError):
+                    runtime.dispatch("POST","/live/personality",prefs)
+
     def test_voice_switch_rejects_broken_config_and_persists_one_setting(self):
         with tempfile.TemporaryDirectory() as folder:
             config = VoiceConfig(Path(folder) / "voice_config.json")
@@ -243,6 +282,18 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         with patch("live_application.request") as ipc:
             self.assertEqual((await app.preset("stand"))["status"], "disabled")
             ipc.assert_not_called()
+
+    async def test_personality_is_read_for_each_session(self):
+        audio = Mock(motion_enabled=False,begin=AsyncMock(),read=asyncio.Queue().get)
+        with tempfile.TemporaryDirectory() as folder, patch.object(live,"PERSONALITY",Path(folder)/"profile"):
+            for voice,prompt in [("marin",""),("coral","Bądź wesoła."),("marin","")]:
+                live.write_private(live.PERSONALITY,json.dumps(dict(voice=voice,prompt=prompt)))
+                ws=AsyncMock()
+                ws.recv.side_effect=['{"type":"session.started"}','{"type":"session.closed"}']
+                await live.stream(ws,"pl",audio,1,3)
+                msg=json.loads(ws.send.await_args_list[0].args[0])["session"]
+                self.assertEqual(msg["audio"]["output"]["voice"],voice)
+                self.assertIn(prompt or live.default_prompt("pl"),msg["instructions"])
 
     async def test_rejected_session_never_opens_capture(self):
         ws = AsyncMock()

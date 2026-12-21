@@ -71,3 +71,26 @@
 .live-switch:focus-visible{outline:2px solid #9be6bf;outline-offset:3px}
 #bindingDialog[data-live=true] .live-switch:disabled{opacity:.62}
 #liveMotionHint{color:#becfda;font-size:12px;line-height:1.5}
+
+#livePersona{margin-top:16px;padding:18px;border:1px solid #9be6bf44;border-radius:16px;background:#102520;color:#e5efed}
+.persona-head,.persona-actions,.persona-caption{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#personaTitle{margin:0 auto 0 0;font-size:17px;color:#c6f8db}
+#livePersona label{font-size:13px;font-weight:600}
+#personaVoice,#personaPrompt{color-scheme:dark;color:#eef7f3;background:#08151d;border:1px solid #9be6bf55;border-radius:10px;font:inherit;font-size:16px;box-sizing:border-box}
+#personaVoice{padding:8px 12px;min-height:44px;min-width:145px}
+.persona-caption{margin:16px 0 8px;justify-content:space-between}
+#personaCount{font:12px ui-monospace,monospace;color:#b4c8c5}
+#personaPrompt{padding:12px;width:100%;min-height:116px;line-height:1.45;resize:vertical;display:block;user-select:text;touch-action:auto}
+#livePersona p{font-size:12px;line-height:1.5;color:#b4c8c5;margin:8px 0 0}
+.persona-actions{justify-content:flex-end;margin-top:15px}
+#livePersona button{background:#17372c;border:1px solid #9be6bf55;color:#bcefd7;font-size:13px;font-weight:600;min-height:44px;padding:10px 14px;border-radius:10px}
+#livePersona #personaSave{background:#9be6bf;color:#10241f}
+#livePersona :disabled{opacity:.55}
+#livePersona :focus-visible{outline:2px solid #9be6bf;outline-offset:2px}
+#livePersona #personaMessage{color:#9be6bf}
+#livePersona #personaMessage[data-error=true]{color:#ffb3a1}
+@media(max-width:540px){
+ #livePersona{padding:13px}
+ #personaTitle{width:100%}
+ #personaVoice,.persona-actions button{flex:auto}
+}

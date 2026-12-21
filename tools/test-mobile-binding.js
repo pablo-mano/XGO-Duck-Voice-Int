@@ -4,6 +4,7 @@ const assets=path.join(__dirname,'../assets');
 class Element extends EventTarget {
   constructor(){super();this.open=false;this.textContent='';this.dataset={};this.attributes={};this.disabled=false;this.checked=false;}
   setAttribute(k,v){this.attributes[k]=v;}
+  replaceChildren(...items){this.items=items;this.value=items[0]?.value??"";}
   showModal(){this.open=true;}
   close(){this.open=false;this.dispatchEvent(new Event('close'));}
   click(){this.dispatchEvent(new Event('click'));}
@@ -13,6 +14,9 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const wakePhrases={cn:'小鸭小鸭',global:'Hey Ducky'};
 function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','regionLive','regionLiveCard','liveCardHint','liveCardDetail','bindingIntro'].map(id=>[id,new Element()]));
+  elements.livePersona=Object.assign(new Element(),{hidden:true});
+  for(const id of ['Title','VoiceLabel','PromptLabel','Hint','Save','Reset','Retry','Voice','Prompt','Count','Message'])
+    elements['persona'+id]=new Element();
   const document=Object.assign(new EventTarget(),{hidden:false,documentElement:{},getElementById:id=>elements[id],querySelector:()=>null,querySelectorAll:()=>[]});
   const window=new EventTarget(),stored=new Map(savedLanguage?[['duck-cockpit-language',savedLanguage]]:[]),requests=[];
   const navigator={language:locale,languages};
@@ -22,7 +26,7 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
     state.voice={cloud_connected:false};
   }
   let override=null;
-  const ctx=vm.createContext({window,document,navigator,localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},CustomEvent:class extends Event{},AbortController,setTimeout,clearTimeout,
+  const ctx=vm.createContext({window,document,navigator,Option:class {constructor(text,value){this.text=text;this.value=value;}},localStorage:{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)},CustomEvent:class extends Event{},AbortController,setTimeout,clearTimeout,
     setInterval:(f,n)=>{const timer=setInterval(f,n);timer.unref();return timer;},clearInterval,
     fetch:(url,options)=>{
       requests.push({url,options});if(override){const result=override(url,options);if(result!==undefined)return result;}
@@ -137,6 +141,36 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   assert.match(live.elements.regionMessage.textContent,/Hey Ducky.*Streaming to OpenAI/);
   assert(live.elements.regionLive.checked&&!live.elements.regionGlobal.disabled&&!live.elements.regionCn.disabled);
   assert(live.requests.every(r=>!r.options.method));
+  const profile={voice:'marin',default_voice:'marin',voices:['marin','cedar'],prompt:'',default_prompt:'Domyślna Kropka',limit:1200};
+  let failSave=false;
+  live.override((url,options)=>{
+    if(url!=='/api/voice/live/personality')return;
+    assert.equal(options.headers['X-Device-Test'],'1');
+    if(options.method==='POST'){
+      if(failSave)return Promise.resolve({ok:false});
+      Object.assign(profile,JSON.parse(options.body));
+    }
+    return Promise.resolve({ok:true,json:async()=>structuredClone(profile)});
+  });
+  const panel=live.elements;
+  panel.closeBinding.click();panel.openBinding.click();await tick();
+  assert.equal(panel.personaVoice.value,'marin');
+  assert.equal(panel.personaPrompt.value,profile.default_prompt);
+  panel.personaVoice.value='cedar';
+  panel.personaPrompt.value='Opowiadaj dłuższe historie.';
+  panel.personaPrompt.dispatchEvent(new Event('input'));
+  live.window.dispatchEvent(new Event('focus'));await tick();
+  assert.equal(panel.personaPrompt.value,'Opowiadaj dłuższe historie.');
+  failSave=true;panel.personaSave.click();await tick();
+  assert.equal(panel.personaMessage.dataset.error,'true');
+  assert.equal(profile.voice,'marin');
+  failSave=false;panel.personaSave.click();await tick();
+  assert.equal(profile.voice,'cedar');
+  assert.equal(profile.prompt,'Opowiadaj dłuższe historie.');
+  panel.personaReset.click();assert.equal(panel.personaPrompt.value,profile.default_prompt);
+  panel.personaSave.click();await tick();
+  assert.equal(profile.voice,'marin');assert.equal(profile.prompt,'');
+  live.requests.length=0;
   const toggle=live.elements.liveVoiceSwitch;
   assert.equal(toggle.attributes['aria-checked'],'true');
   live.override((url,options)=>{

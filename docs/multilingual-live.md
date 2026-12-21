@@ -40,6 +40,12 @@ Open **Link AI** in the cockpit. Choose **China**, **International** or **GPT-Li
 
 Anyone with cockpit access on the local network can change this setting. The switch accepts only an enabled flag. It cannot set a key or start a streaming session. Keep the cockpit on a trusted network.
 
+## Kropka’s voice and personality
+
+In **Link AI → GPT-Live**, scroll below the movement switch to **Kropka’s personality** (in Polish, **Osobowość Kropki**). Select a built-in voice and edit the personality section of the system prompt. Describe the tone, humour and answer length in up to 1,200 characters. **Save changes** applies both settings on the next conversation, including after restart. A blank prompt uses the default personality. Select **Restore defaults**, then **Save changes**, to return to Marin and the original style. Existing conversations retain their [initial voice](https://developers.openai.com/api/docs/guides/live-conversations).
+
+The language, wake word, movement permission and tool definitions remain separate. The text is stored on Duck in a private, unencrypted file and sent to OpenAI during session setup. Anyone with cockpit access on the local network can read or change it. Keep secrets out of this field. The regular status response omits the prompt.
+
 ## Voice movement
 
 This option is off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, turn **Voice movement** on and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.

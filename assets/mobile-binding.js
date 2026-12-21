@@ -10,12 +10,115 @@
   let hasOpenedBinding=false,cameraAvailable=false;
   const changed=value=>!!config&&(value==='live'?snapshot?.provider!=='openai-live':
     ['cn','global'].includes(value)&&(snapshot?.provider==='openai-live'||config.custom_endpoint||config.cloud_region!==value));
+  const persona=document.getElementById('livePersona');
+  const field=id=>document.getElementById('persona'+id);
+  let profile=null,profileRequest=null,profileMsg='',profileLang='en';
+  const copy={
+    pl:{Title:'Osobowość Kropki',VoiceLabel:'Głos',PromptLabel:'Prompt systemowy',
+      Hint:'Opisz charakter, humor i długość odpowiedzi. Język oraz sterowanie ruchem są ustawiane osobno. Nie wpisuj prywatnych danych.',
+      Save:'Zapisz zmiany',Reset:'Przywróć domyślne',Retry:'Spróbuj ponownie',
+      loading:'Wczytuję ustawienia…',saving:'Zapisuję…',saved:'Zapisano. Zmiany zadziałają od następnej rozmowy.',
+      edit:'Niezapisane zmiany',ready:'Zmiany zadziałają od następnej rozmowy.',
+      fail:'Nie udało się wczytać ustawień.',error:'Nie udało się potwierdzić zapisu. Spróbuj ponownie.'},
+    en:{Title:'Kropka’s personality',VoiceLabel:'Voice',PromptLabel:'System prompt',
+      Hint:'Describe tone, humour and answer length. Language and motion are set separately. Leave out private information.',
+      Save:'Save changes',Reset:'Restore defaults',Retry:'Retry',
+      loading:'Loading settings…',saving:'Saving…',saved:'Saved for the next conversation.',
+      edit:'Unsaved changes',ready:'Changes apply to the next conversation.',
+      fail:'Could not load settings.',error:'Save unconfirmed. Please try again.'},
+    zh:{Title:'Kropka 的个性',VoiceLabel:'声音',PromptLabel:'系统提示词',
+      Hint:'描述语气、幽默感和回答长度。语言和动作单独设置。请勿输入私人信息。',
+      Save:'保存更改',Reset:'恢复默认',Retry:'重试',
+      loading:'正在读取…',saving:'正在保存…',saved:'已保存，下次对话生效。',
+      edit:'尚未保存',ready:'更改将在下次对话生效。',fail:'读取设置失败。',error:'未能确认保存，请重试。'}
+  };
+  function draft(){
+    const prompt=field('Prompt').value.trim();
+    return {voice:field('Voice').value,prompt:prompt===profile.default_prompt?'':prompt};
+  }
+  function paintPersona(){
+    const labels=copy[profileLang];
+    for(const key of ['Title','VoiceLabel','PromptLabel','Hint','Save','Reset','Retry'])field(key).textContent=labels[key];
+    const paused=!!profileRequest||saving||failed||!profile;
+    const dirty=profile&&(profile.voice!==draft().voice||profile.prompt!==draft().prompt);
+    const size=field('Prompt').value.length;
+    for(const name of ['Voice','Prompt','Reset'])field(name).disabled=paused;
+    field('Count').textContent=profile?size+' / '+profile.limit:'';
+    field('Save').disabled=paused||!dirty||size>profile.limit;
+    field('Retry').hidden=profileMsg!=='fail';
+    field('Message').textContent=labels[profileMsg||(dirty?'edit':'ready')];
+    field('Message').dataset.error=String(['fail','error'].includes(profileMsg));
+  }
+  function fillPersona(data){
+    if(!Array.isArray(data.voices)||!data.voices.includes(data.voice)||typeof data.prompt!=='string'||
+        typeof data.default_prompt!=='string'||!Number.isInteger(data.limit))throw Error('Invalid profile');
+    profile=data;
+    field('Voice').replaceChildren(...data.voices.map(id=>new Option(id[0].toUpperCase()+id.slice(1),id)));
+    field('Voice').value=data.voice;
+    field('Prompt').maxLength=data.limit;
+    field('Prompt').value=data.prompt||data.default_prompt;
+  }
+  async function syncPersona(write=false){
+    if(profileRequest||!el.bindingDialog.open||snapshot?.provider!=='openai-live')return;
+    const ctrl=new AbortController();
+    profileRequest=ctrl;
+    const timeout=setTimeout(()=>ctrl.abort(),6000);
+    profileMsg=write?'saving':'loading';
+    paintPersona();
+    try{
+      const options={cache:'no-store',headers:{'X-Device-Test':'1'},signal:ctrl.signal};
+      if(write){
+        options.method='POST';
+        options.headers['Content-Type']='application/json';
+        options.body=JSON.stringify(draft());
+      }
+      const data=await jsonResponse(await fetch('/api/voice/live/personality',options));
+      if(profileRequest!==ctrl)return;
+      if(write&&(draft().prompt!==data.prompt||draft().voice!==data.voice))throw Error('Profile mismatch');
+      fillPersona(data);
+      profileMsg=write?'saved':'';
+    }catch(error){
+      if(profileRequest===ctrl)profileMsg=write?'error':'fail';
+    }finally{
+      clearTimeout(timeout);
+      if(profileRequest===ctrl){profileRequest=null;paintPersona();}
+    }
+  }
+  function hidePersona(){
+    if(!persona)return;
+    profileRequest?.abort();
+    profile=profileRequest=null;
+    profileMsg='';
+    field('Prompt').value='';
+    field('Voice').replaceChildren();
+    persona.hidden=true;
+  }
+  function renderPersona(live,zh,language){
+    if(!persona)return;
+    if(!live||!el.bindingDialog.open){hidePersona();return;}
+    profileLang=zh?'zh':language==='pl'?'pl':'en';
+    const opening=persona.hidden;
+    persona.hidden=false;
+    if(opening)syncPersona();
+    else paintPersona();
+  }
+  if(persona){
+    for(const id of ['Voice','Prompt'])field(id).addEventListener('input',()=>{profileMsg='';paintPersona();});
+    field('Reset').addEventListener('click',()=>{
+      field('Voice').value=profile.default_voice;
+      field('Prompt').value=profile.default_prompt;
+      profileMsg='';paintPersona();
+    });
+    field('Save').addEventListener('click',()=>syncPersona(true));
+    field('Retry').addEventListener('click',()=>syncPersona());
+  }
   function render(){
     const live=snapshot?.provider==='openai-live';
     el.bindingDialog.dataset.live=String(live);
     el.liveMotionHint.hidden=!live;
     const zh=window.DuckI18n.language==='zh';
     const settings=snapshot?.live;
+    renderPersona(live,zh,settings?.language);
     const intro=document.getElementById('bindingIntro');
     if(intro)intro.textContent=zh?'选择语音服务。切换时将结束当前对话。':'Choose a voice service. Switching ends the current conversation.';
     el.bindingDialog.dataset.voice=String(typeof snapshot?.enabled==='boolean');
@@ -155,13 +258,18 @@
   }
   for(const [input,value] of [[el.regionCn,'cn'],[el.regionGlobal,'global'],[el.regionLive,'live']])input.addEventListener('change',()=>select(value));
   function openBinding(){
-    if(!el.bindingDialog.open){if(!saving){message='';liveSaveFailed=false;}el.bindingDialog.showModal();}
+    if(!el.bindingDialog.open){hidePersona();if(!saving){message='';liveSaveFailed=false;}el.bindingDialog.showModal();}
     hasOpenedBinding=true;
     render();refresh();if(!timer)timer=setInterval(refresh,3000);
   }
   el.openBinding.addEventListener('click',openBinding);
   el.closeBinding.addEventListener('click',()=>el.bindingDialog.close());
-  el.bindingDialog.addEventListener('close',()=>{++generation;request?.abort();request=null;clearInterval(timer);timer=null;});
+  el.bindingDialog.addEventListener('close',()=>{
+    // The browser can deliver the previous close event after a quick reopen.
+    if(el.bindingDialog.open)return;
+    hidePersona();
+    ++generation;request?.abort();request=null;clearInterval(timer);timer=null;
+  });
   async function headerRegion(){
     if(el.bindingDialog.open||saving)return;
     const current=++generation;

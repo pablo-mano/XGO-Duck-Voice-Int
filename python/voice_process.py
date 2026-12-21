@@ -1,5 +1,6 @@
 """Second App process: headless AI Chat Pro plus the unchanged media HTTP API."""
 import asyncio
+import json
 import contextlib
 import os
 from pathlib import Path
@@ -307,6 +308,14 @@ class Runtime:
             return self.status()
         if method == 'POST' and path == '/config':
             return self.config.update(body)
+        if path == '/live/personality' and method in ('GET', 'POST'):
+            with self.motion_lock:
+                if not self.live or self.stop.is_set() or getattr(self, 'switching', False):
+                    raise ValueError('GPT-Live is not available.')
+                if method == 'POST':
+                    profile = live_voice.validate_personality(body)
+                    live_voice.write_private(live_voice.PERSONALITY, json.dumps(profile, ensure_ascii=False))
+                return live_voice.personality_panel(self.live['language'])
         if method == 'POST' and path in ('/live/enabled', '/live/motion'):
             if not self.live and (path == '/live/motion' or self.live is not None):
                 raise ValueError('GPT-Live is not configured.')

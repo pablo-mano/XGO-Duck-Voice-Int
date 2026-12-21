@@ -78,6 +78,25 @@ class VoiceRegionTest(unittest.TestCase):
         register_voice_region(ui,voice,self.config)
         return TestClient(app),voice
 
+    def test_live_personality_uses_separate_protected_endpoint(self):
+        client,voice=self.client()
+        endpoint='/api/voice/live/personality'
+        headers={'X-Device-Test':'1','Origin':'http://testserver'}
+        prefs=dict(voice='cedar',prompt='Żółta kaczka. '*80)
+        voice.call.side_effect=None
+        voice.call.return_value=prefs
+        self.assertEqual(client.get(endpoint).status_code,403)
+        self.assertEqual(client.post(endpoint,json=prefs,headers=dict(headers,Origin='http://foreign')).status_code,403)
+        for change in [dict(enabled=True),dict(prompt='a'*1201),dict(voice=""),dict(key="test")]:
+            self.assertEqual(client.post(endpoint,json=dict(prefs,**change),headers=headers).status_code,400)
+        voice.call.assert_not_called()
+        self.assertEqual(client.post(endpoint,json=prefs,headers=headers).status_code,200)
+        voice.call.assert_called_once_with('/live/personality',dict(prefs,prompt=prefs['prompt'].strip()))
+        read=client.get(endpoint,headers=headers)
+        self.assertEqual(read.json(),prefs)
+        self.assertEqual(read.headers['cache-control'],'no-store')
+        voice.call.assert_called_with('/live/personality')
+
     def test_http_get_is_read_only_and_explicit_post_uses_voice_ipc(self):
         client,voice=self.client()
         self.assertFalse(client.get('/api/voice/region').json()['configured'])

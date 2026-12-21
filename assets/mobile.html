@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#080f14"><meta name="mobile-web-app-capable" content="yes">
 <title>小鸭驾驶舱</title><link rel="icon" type="image/png" href="/xgo-favicon.png"><link rel="manifest" href="mobile.webmanifest?v=cockpit-portrait"><link rel="stylesheet" href="mobile.css?v=pad-toggle">
 <link rel="stylesheet" href="mobile-tof.css?v=tof-avoidance">
-<link rel="stylesheet" href="mobile-binding.css?v=live3">
+<link rel="stylesheet" href="mobile-binding.css?v=live4">
 <link rel="stylesheet" href="/app-version.css"><script src="/app-version.js" defer></script>
 <link rel="stylesheet" href="remote-control-notice.css">
 </head>
@@ -231,6 +231,22 @@
       <span class="live-track" aria-hidden="true"></span>
     </button>
     <p id="liveMotionHint" hidden></p>
+    <section id="livePersona" aria-labelledby="personaTitle" hidden>
+      <div class="persona-head">
+        <h3 id="personaTitle"></h3>
+        <label for="personaVoice" id="personaVoiceLabel"></label>
+        <select id="personaVoice" disabled></select>
+      </div>
+      <div class="persona-caption"><label for="personaPrompt" id="personaPromptLabel"></label><span id="personaCount"></span></div>
+      <textarea id="personaPrompt" rows="5" aria-describedby="personaHint" autocomplete="off" disabled></textarea>
+      <p id="personaHint"></p>
+      <div class="persona-actions">
+        <button type="button" id="personaReset" disabled></button>
+        <button type="button" id="personaSave" disabled></button>
+        <button type="button" id="personaRetry" hidden></button>
+      </div>
+      <p id="personaMessage" role="status"></p>
+    </section>
     <ol class="binding-steps"><li data-i18n="bindingStep1">在所选平台登录，进入「设备」并点击「添加设备」。</li><li data-i18n="bindingStep2">按提示开启蓝牙，选择 XGO-Duck 开头的设备，完成配网和账号绑定。</li><li data-i18n="bindingStep3">在平台选择智能体，再回到这里确认语音已上线。</li></ol>
     <section class="binding-startup" aria-labelledby="startupTitle">
       <h3 id="startupTitle" data-i18n="startupTitle">开机自启与唤醒</h3>
@@ -269,5 +285,5 @@
   </div>
   <div id="framePanel" hidden><p class="frame-hint" id="frameHint"></p><iframe id="settingsFrame" title="小鸭配置" data-i18n-title="configuration" src="about:blank"></iframe></div>
 </dialog>
-<script src="mobile-i18n.js?v=live3"></script><script src="mobile-fullscreen.js?v=cockpit-portrait"></script><script src="mobile-audio.js?v=20261013-live"></script><script src="mobile-tof.js?v=tof-avoidance"></script><script src="remote-control-notice.js"></script><script src="mobile-motion.js?v=align-9527"></script><script src="mobile-binding.js?v=live3"></script><script src="mobile.js?v=pad-toggle"></script><script src="mobile-startup.js?v=20261102-startup1"></script>
+<script src="mobile-i18n.js?v=live3"></script><script src="mobile-fullscreen.js?v=cockpit-portrait"></script><script src="mobile-audio.js?v=20261013-live"></script><script src="mobile-tof.js?v=tof-avoidance"></script><script src="remote-control-notice.js"></script><script src="mobile-motion.js?v=align-9527"></script><script src="mobile-binding.js?v=live4"></script><script src="mobile.js?v=pad-toggle"></script><script src="mobile-startup.js?v=20261102-startup1"></script>
 </body></html>

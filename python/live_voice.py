@@ -23,6 +23,49 @@ SETTINGS = PRIVATE / "live.json"
 KEY = PRIVATE / "openai.key"
 SAVED = PRIVATE / "live.saved.json"
 SOCKET = PRIVATE / "live.sock"
+PERSONALITY = PRIVATE / "live-personality.json"
+DEFAULT_VOICE = "marin"
+PROMPT_LIMIT = 1200
+# Built-in names from the Live session audio.output.voice schema.
+VOICES = (
+    "aabha", "alloy", "ash", "bailin", "ballad", "beacon", "bossa", "brise",
+    "calandria", "cedar", "cinder", "compas", "coral", "delta", "destello", "echo",
+    "flitz", "gleam", "halo", "harema", "hornero", "juni", "lino", "luciernaga",
+    "marin", "meridian", "nader", "nira", "noeul", "nuri", "orkun", "pearl",
+    "quartz", "ripple", "sage", "sandeul", "senda", "shida", "shimmer", "sillage",
+    "stone", "tanyang", "tempo", "verse", "vesper", "willow", "yaz", "yomna",
+)
+
+
+def default_prompt(language):
+    if language == "pl":
+        return ("Jesteś Kropką, przyjazną małą kaczką robotem. Mów naturalnie, ciepło i z humorem. "
+                "Odpowiadaj krótko, zwykle jednym lub dwoma zdaniami.")
+    return ("You are Kropka, a friendly little robot duck. Be playful and concise, usually "
+            "one or two sentences.")
+
+
+def validate_personality(data):
+    if not isinstance(data, dict) or set(data) != {"voice", "prompt"} or data["voice"] not in VOICES:
+        raise ValueError("Choose a supported voice and supply a prompt.")
+    prompt = data["prompt"]
+    # Match the browser's textarea maxlength, including surrogate pairs.
+    if (not isinstance(prompt, str) or len(prompt.encode("utf-16-le")) > 2 * PROMPT_LIMIT
+            or any(ord(ch) < 32 and ch not in "\n\r\t" for ch in prompt)):
+        raise ValueError("Invalid personality prompt.")
+    return dict(voice=data["voice"], prompt=prompt.strip())
+
+
+def read_personality():
+    try:
+        return validate_personality(json.loads(PERSONALITY.read_text()))
+    except FileNotFoundError:
+        return dict(voice=DEFAULT_VOICE, prompt="")
+
+
+def personality_panel(language):
+    return dict(read_personality(), voices=VOICES, default_voice=DEFAULT_VOICE,
+                default_prompt=default_prompt(language), limit=PROMPT_LIMIT)
 
 
 def validate(settings):
@@ -86,26 +129,28 @@ def api_key():
     return key
 
 
-def start_event(language, motion=False):
+def start_event(language, motion=False, personality=None):
+    profile = (validate_personality(personality) if personality is not None else
+               dict(voice=DEFAULT_VOICE, prompt=""))
+    prompt = profile["prompt"] or default_prompt(language)
     name = LANGUAGES[language]
     if language == "auto":
         rule = ("Reply in the language of the user's last clear sentence. Switch when they "
                 "switch languages. Ignore isolated names, noise and the wake phrase. "
                 "If their language is unclear, use Polish.")
     elif language == "pl":
-        rule = ("Zawsze odpowiadaj po polsku. Mów naturalnie, ciepło i z humorem. "
+        rule = ("Zawsze odpowiadaj po polsku. "
                 "Angielskie nazwy i słowo wybudzające nie zmieniają języka rozmowy.")
     else:
         rule = f"Always speak {name}, even after a foreign name or a wake phrase in another language."
     return {"type": "session.start", "event_id": "duck_start", "session": {
         "model": MODEL, "store": False, "speech_eagerness": "medium",
         "instructions": (
-            "You are Kropka, a friendly little robot duck. Be playful and concise, usually "
-            "one or two sentences. Wait for the human to speak. Ask for clarification when "
-            "uncertain. " + (INSTRUCTIONS if motion else
+            prompt + "\n\nWait for the human to speak. Ask for clarification when uncertain. "
+            + (INSTRUCTIONS if motion else
                 "You have no tools, camera or motor controls. Never claim to have performed actions. ") + rule
         ),
-        "audio": {"format": {"type": "audio/pcm", "rate": 16000}, "output": {"voice": "marin"}},
+        "audio": {"format": {"type": "audio/pcm", "rate": 16000}, "output": {"voice": profile["voice"]}},
         "delegation": delegation() if motion else {"type": "client"},
     }}
 
@@ -185,7 +230,7 @@ async def stream(ws, language, audio, idle, limit):
                 return
             await asyncio.sleep(left)
 
-    await send(start_event(language, motion=tools is not None))
+    await send(start_event(language, motion=tools is not None, personality=read_personality()))
     async with asyncio.timeout(10):
         if json.loads(await ws.recv())["type"] != "session.started":
             raise RuntimeError("Live session rejected")
