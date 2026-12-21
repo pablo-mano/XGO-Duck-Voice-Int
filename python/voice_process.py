@@ -44,6 +44,8 @@ class Runtime:
         self.gate = self.bench = None
         self.transition = asyncio.Lock()
         self.stop = asyncio.Event()
+        self.motion_lock = threading.Lock()
+        self.live_motion = False  # Explicit permission for this process only.
         self.info_lock = threading.Lock()
         self.info = dict(state='starting', message='', bound=None)
         self.next_attempt = 0.
@@ -68,7 +70,7 @@ class Runtime:
             playback = {}
         with self.info_lock:
             return dict(self.info, provider='openai-live' if self.live is not None else 'xgo',
-                        live=dict(self.live, model=live_voice.MODEL,
+                        live=dict(self.live, model=live_voice.MODEL, motion_enabled=self.live_motion,
                                   last_error=getattr(self.app, 'last_error', None),
                                   active_language=getattr(self.app, 'active_language', None),
                                   wake_phrase=(live_voice.WAKE[self.live['wake']]
@@ -305,6 +307,24 @@ class Runtime:
             return self.status()
         if method == 'POST' and path == '/config':
             return self.config.update(body)
+        if method == 'POST' and path in ('/live/enabled', '/live/motion'):
+            if not self.live:
+                raise ValueError('GPT-Live is not configured.')
+            if not isinstance(body, dict) or set(body) != {'enabled'} or type(body['enabled']) is not bool:
+                raise ValueError('Expected a boolean enabled flag.')
+            self.config.region_status()  # Refuse to overwrite malformed settings.
+            with self.motion_lock:
+                if path == '/live/motion':
+                    if body['enabled'] and (not self.config.get()['enabled'] or self.status()['state'] != 'idle'):
+                        raise ValueError('Enable voice and wait for idle before allowing motion.')
+                    self.live_motion = body['enabled']
+                    if not self.live_motion and self.connected():
+                        request(self.motion_port, self.token, '/cancel', {}, .5)
+                    return {'enabled': self.live_motion}
+                if not body['enabled']:
+                    self.live_motion = False
+                saved = self.config.update(body)
+                return {'enabled': saved['enabled']}
         if method == 'POST' and path == '/region':
             if self.live is not None:
                 raise ValueError('Disable GPT-Live locally before switching XGO regions.')

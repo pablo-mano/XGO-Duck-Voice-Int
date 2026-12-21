@@ -23,6 +23,23 @@ from voice_process import Runtime
 
 
 class SettingsTest(unittest.TestCase):
+    def test_client_delegation_only_executes_exact_fresh_commands_once(self):
+        from live_motion import MotionTurn
+        for text,expected in [(" Kropka, wstań.", "stand"), ("Kropko, usiądź!", "sit"),
+                              ("Kropka, stand up!", "stand"), ("Stop.", "stop"),
+                              ("wstań", None), ("Kropka, nie wstań", None),
+                              ("Kropka, wstań i kopnij", None), ("Kropka, wstań?", None),
+                              ("Powiedz Kropka, wstań", None)]:
+            turn = MotionTurn()
+            for part in (text[:4], text[4:]):
+                turn.delta(dict(type="session.input_transcript.delta", delta=part, end_ms=2600))
+            event = dict(offset_ms=2600, delegation=dict(id="one", target="client"))
+            self.assertEqual(turn.take(event), expected)
+            self.assertIsNone(turn.take(event))
+            self.assertIsNone(turn.take(dict(event, delegation=dict(id="two",target="client"))))
+        turn.delta(dict(type="session.input_transcript.delta", delta="Kropka, wstań", end_ms=3000))
+        self.assertIsNone(turn.take(dict(offset_ms=9000, delegation=dict(id="late",target="client"))))
+
     def test_presets_and_automatic_switching(self):
         for code, name in live.LANGUAGES.items():
             session = live.start_event(code)["session"]
@@ -61,6 +78,27 @@ class SettingsTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     runtime.dispatch("POST", "/region", {"cloud_region": "global"})
                 self.assertFalse((path / "stock").exists())
+
+    def test_voice_switch_is_live_only_and_persists_one_setting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = VoiceConfig(Path(folder) / "voice_config.json")
+            before = config.update({"volume": 71, "cloud_region": "global", "enable_wakeword": True})
+            target = SimpleNamespace(live=None, config=config, motion_lock=threading.Lock())
+            def save(body):
+                return Runtime.dispatch(target, "POST", "/live/enabled", body)
+            with self.assertRaises(ValueError):
+                save({"enabled": False})
+            target.live = {"language": "pl", "wake": "hey-ducky"}
+            for value in ({"enabled": 0}, {"enabled": True, "volume": 100}):
+                with self.assertRaises(ValueError):
+                    save(value)
+            for enabled in (False, True):
+                self.assertEqual(save({"enabled": enabled}), {"enabled": enabled})
+                self.assertEqual(VoiceConfig(config.path).get(), dict(before, enabled=enabled))
+            config.path.write_text("invalid")
+            with self.assertRaises(ValueError):
+                save({"enabled": True})
+            self.assertEqual(config.path.read_text(), "invalid")
 
     def test_invalid_config_does_not_fall_back_to_vendor(self):
         with patch.object(live, "read_settings", side_effect=ValueError), patch("voice_process.Onboarding") as mock:
@@ -112,6 +150,21 @@ class LiveTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent[2]["delegation_id"], "local")
         audio.play.assert_called_once_with(block)
         audio.end.assert_called_once()
+
+    async def test_live_tool_uses_only_the_input_transcript_after_delegation(self):
+        ws = AsyncMock()
+        ws.recv.side_effect = [json.dumps(e) for e in [
+            dict(type="session.started"),
+            dict(type="session.input_transcript.delta",delta=" Kropka, wstań.",end_ms=2600),
+            dict(type="session.delegation.created",offset_ms=2600,delegation=dict(id="one",target="client")),
+            dict(type="session.output_transcript.delta",delta=" Kropka, usiądź.",end_ms=3000),
+            dict(type="session.delegation.created",offset_ms=3000,delegation=dict(id="two",target="client")),
+            dict(type="session.closed")]]
+        audio = Mock(motion_enabled=True, begin=AsyncMock(), read=asyncio.Queue().get,
+                     preset=AsyncMock(return_value="accepted"))
+        await live.stream(ws, "pl", audio, 5, 10)
+        audio.preset.assert_awaited_once_with("stand")
+        self.assertIn("delegate", json.loads(ws.send.await_args_list[0].args[0])["session"]["instructions"])
 
     async def test_rejected_session_never_opens_capture(self):
         ws = AsyncMock()

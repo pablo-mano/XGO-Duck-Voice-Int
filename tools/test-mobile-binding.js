@@ -12,7 +12,7 @@ class Element extends EventTarget {
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const wakePhrases={cn:'小鸭小鸭',global:'Hey Ducky'};
 function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
-  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language'].map(id=>[id,new Element()]));
+  const elements=Object.fromEntries(['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','language','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint','bindingIntro'].map(id=>[id,new Element()]));
   const document=Object.assign(new EventTarget(),{hidden:false,documentElement:{},getElementById:id=>elements[id],querySelector:()=>null,querySelectorAll:()=>[]});
   const window=new EventTarget(),stored=new Map(savedLanguage?[['duck-cockpit-language',savedLanguage]]:[]),requests=[];
   const navigator={language:locale,languages};
@@ -129,7 +129,7 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   r.override((url)=>url==='/api/voice/status'?new Promise(resolve=>complete=resolve):Promise.resolve({ok:true,json:async()=>r.state.config}));
   r.elements.openBinding.click();r.elements.closeBinding.click();complete({ok:true,json:async()=>r.state.voice});await tick();assert.equal(r.elements.bindingStatus.dataset.state,'pending');
   const live=setup({locale:'en-US',unconfigured:true});
-  live.state.voice={provider:'openai-live',live:{language:'pl',model:'gpt-live-1.2',wake_phrase:'Hey Ducky'},cloud_connected:true};
+  live.state.voice={provider:'openai-live',enabled:true,state:'listening',live:{language:'pl',model:'gpt-live-1.2',wake_phrase:'Hey Ducky'},cloud_connected:true};
   await tick();live.window.DuckBinding.updateCameraAvailability(true);await tick();
   assert.equal(live.elements.bindingDialog.open,false);
   live.elements.openBinding.click();await tick();
@@ -137,6 +137,41 @@ function setup({locale='zh-CN',languages,savedLanguage,unconfigured=false}={}){
   assert.match(live.elements.regionMessage.textContent,/Hey Ducky.*Streaming to OpenAI/);
   live.elements.regionGlobal.change();await tick();
   assert(live.elements.regionGlobal.disabled&&live.requests.every(r=>!r.options.method));
+  const toggle=live.elements.liveVoiceSwitch;
+  assert.equal(toggle.attributes['aria-checked'],'true');
+  live.override((url,options)=>{
+    if(options.method!=='POST')return;
+    if(url==='/api/voice/live/motion'){
+      const {enabled}=JSON.parse(options.body);
+      live.state.voice.live.motion_enabled=enabled;
+      return Promise.resolve({ok:true,json:async()=>({enabled})});
+    }
+    assert.equal(url,'/api/voice/live/enabled');
+    assert.equal(options.headers['X-Device-Test'],'1');
+    const body=JSON.parse(options.body);
+    assert.deepEqual(body,{enabled:!live.state.voice.enabled});
+    live.state.voice={...live.state.voice,enabled:body.enabled,cloud_connected:false,state:body.enabled?'idle':'disabled'};
+    return Promise.resolve({ok:true,json:async()=>body});
+  });
+  toggle.click();toggle.click();assert(toggle.disabled);await tick();
+  assert.equal(live.requests.filter(r=>r.options.method==='POST').length,1);
+  assert.equal(toggle.attributes['aria-checked'],'false');
+  assert.equal(live.elements.bindingRegionChip.textContent,'Off');
+  assert.match(live.elements.bindingIntro.textContent,/listening are off/);
+  toggle.click();await tick();
+  assert.equal(toggle.attributes['aria-checked'],'true');
+  assert.equal(live.elements.bindingRegionChip.textContent,'PL');
+  const move=live.elements.liveMotionSwitch;
+  live.window.DuckRemoteNotice={allow:()=>false};
+  move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');
+  live.window.DuckRemoteNotice.allow=()=>true;
+  move.click();await tick();assert.equal(move.attributes['aria-checked'],'true');
+  assert.match(live.elements.liveMotionHint.textContent,/Kropka, wstań/);
+  move.click();await tick();assert.equal(move.attributes['aria-checked'],'false');
+  live.override((url,options)=>options.method==='POST'?Promise.resolve({ok:false}):undefined);
+  toggle.click();await tick();
+  assert.equal(toggle.attributes['aria-checked'],'true');
+  assert.match(live.elements.regionMessage.textContent,/unconfirmed/);
   live.elements.closeBinding.click();
   const html=fs.readFileSync(path.join(assets,'mobile.html'),'utf8');
   assert(!html.includes('id="applyRegion"'),'No extra Apply button is required.');

@@ -213,6 +213,17 @@
   <div class="dialog-head"><div><span class="eyebrow">AI INTERACTION</span><h2 id="bindingTitle" data-i18n="bindingTitle">AI 语音交互绑定</h2></div><button id="closeBinding" class="icon-button" type="button" aria-label="关闭绑定窗口" data-i18n-aria-label="closeBinding">×</button></div>
   <div class="binding-body">
     <p id="bindingIntro" data-i18n="bindingIntro">尚未选区时，小鸭会在绑定后自动选择服务。也可在这里手动选区。</p>
+    <button type="button" id="liveVoiceSwitch" class="live-switch" role="switch" aria-checked="false" aria-labelledby="liveVoiceLabel" disabled>
+      <span id="liveVoiceLabel">Voice interaction</span>
+      <span id="liveVoiceState" aria-hidden="true"></span>
+      <span class="live-track" aria-hidden="true"></span>
+    </button>
+    <button type="button" id="liveMotionSwitch" class="live-switch" role="switch" aria-checked="false" aria-labelledby="liveMotionLabel" aria-describedby="liveMotionHint" disabled>
+      <span id="liveMotionLabel">Voice movement</span>
+      <span id="liveMotionState" aria-hidden="true"></span>
+      <span class="live-track" aria-hidden="true"></span>
+    </button>
+    <p id="liveMotionHint" hidden></p>
     <div class="binding-device" aria-live="polite"><div><span data-i18n="bindingRegion">当前服务区域</span><strong id="bindingRegion">—</strong></div><div><span data-i18n="bindingStatus">绑定状态</span><strong id="bindingStatus">正在读取</strong></div></div>
     <fieldset class="binding-server-options"><legend data-i18n="bindingChooseRegion">选择服务区域</legend><div class="binding-choices">
       <div class="binding-choice"><label class="binding-card" id="regionCnCard"><span class="binding-card-top"><span class="binding-symbol">CN</span><input id="regionCn" name="cloudRegion" type="radio" value="cn"><span class="binding-current" data-i18n="bindingCurrent">当前使用</span></span><span class="binding-card-title" data-i18n="bindingCn">国内版</span><span class="binding-card-hint" data-i18n="bindingCnHint">唤醒词 · 小鸭小鸭</span><span class="binding-domain">agent.xgorobot.com</span></label><a class="binding-platform" href="https://agent.xgorobot.com/devices" target="_blank" rel="noopener noreferrer" data-i18n="bindingOpenCn">打开国内版 ↗</a></div>

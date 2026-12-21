@@ -98,6 +98,23 @@ class VoiceRegionTest(unittest.TestCase):
         self.assertEqual(client.post('/api/voice/region',content=b'x'*1025,headers={'X-Device-Test':'1'}).status_code,413)
         voice.call.assert_not_called();self.assertFalse(self.config.path.exists())
 
+    def test_live_switch_only_accepts_one_boolean_via_same_origin_ipc(self):
+        client,voice=self.client()
+        url='/api/voice/live/enabled'
+        valid={'enabled':False}
+        headers={'X-Device-Test':'1','Origin':'http://testserver'}
+        for invalid in ({}, dict(headers, Origin='https://other.invalid')):
+            self.assertEqual(client.post(url,json=valid,headers=invalid).status_code,403)
+        for body in (None, [], {}, {'enabled':1}, {'enabled':'false'}, dict(valid,volume=42)):
+            self.assertEqual(client.post(url,json=body,headers=headers).status_code,400)
+        self.assertEqual(client.post(url,content=b'x'*1025,headers=headers).status_code,413)
+        voice.call.assert_not_called()
+        voice.call.side_effect=lambda path,body:body
+        for enabled in (False,True):
+            body={'enabled':enabled}
+            self.assertEqual(client.post(url,json=body,headers=headers).json(),body)
+            voice.call.assert_called_with('/live/enabled',body)
+
     def test_unavailable_voice_returns_error_without_saving_and_corruption_is_reported(self):
         client,voice=self.client(failed=True)
         result=client.post('/api/voice/region',json={'cloud_region':'cn'},headers={'X-Device-Test':'1'})

@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from app_paths import PRIVATE
+from live_motion import INSTRUCTIONS, MotionTurn
 
 MODEL = "gpt-live-1.2"
 URL = "wss://api.openai.com/v1/live/sessions"
@@ -61,7 +62,7 @@ def api_key():
     return key
 
 
-def start_event(language):
+def start_event(language, motion=False):
     name = LANGUAGES[language]
     if language == "auto":
         rule = ("Reply in the language of the user's last clear sentence. Switch when they "
@@ -77,8 +78,8 @@ def start_event(language):
         "instructions": (
             "You are Kropka, a friendly little robot duck. Be playful and concise, usually "
             "one or two sentences. Wait for the human to speak. Ask for clarification when "
-            "uncertain. You have no tools, camera or motor controls. Never claim to have "
-            "performed actions. " + rule
+            "uncertain. " + (INSTRUCTIONS if motion else
+                "You have no tools, camera or motor controls. Never claim to have performed actions. ") + rule
         ),
         "audio": {"format": {"type": "audio/pcm", "rate": 16000}, "output": {"voice": "marin"}},
         "delegation": {"type": "client"},
@@ -95,6 +96,8 @@ async def converse(language, audio, *, idle=30, limit=300):
 
 
 async def stream(ws, language, audio, idle, limit):
+    turn = MotionTurn() if getattr(audio, "motion_enabled", False) is True else None
+
     async def send(event):
         await ws.send(json.dumps(event))
 
@@ -122,13 +125,18 @@ async def stream(ws, language, audio, idle, limit):
                 if pcm:
                     audio.play(pcm)
             elif kind in ("session.input_transcript.delta", "session.output_transcript.delta"):
-                # Audio can be continuous silence. Never retain the transcript.
+                if turn:
+                    turn.delta(event)  # Only the current short command, in memory.
+                # Audio can be continuous silence.
                 if event.get("delta", "").strip():
                     last_activity = time.monotonic()
             elif kind == "session.delegation.created":
+                kind = turn.take(event) if turn else None
+                result = (await audio.preset(kind) if kind else
+                          "No action taken. Voice motion requires a direct supported command and permission.")
                 await send({"type": "session.commentary.append",
                             "delegation_id": event["delegation"]["id"],
-                            "content": "This duck has no external tools. No action was taken."})
+                            "content": result})
 
     async def timeout():
         while True:
@@ -137,7 +145,7 @@ async def stream(ws, language, audio, idle, limit):
                 return
             await asyncio.sleep(left)
 
-    await send(start_event(language))
+    await send(start_event(language, motion=turn is not None))
     async with asyncio.timeout(10):
         if json.loads(await ws.recv())["type"] != "session.started":
             raise RuntimeError("Live session rejected")

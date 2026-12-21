@@ -1,16 +1,18 @@
 /* Display the saved service region and allow the user to choose another. */
 (() => {
-  const ids=['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake'];
+  const ids=['openBinding','bindingDialog','closeBinding','bindingRegion','bindingStatus','regionCn','regionGlobal','regionCnCard','regionGlobalCard','regionMessage','bindingRegionChip','startupWake','liveVoiceSwitch','liveVoiceLabel','liveVoiceState','liveMotionSwitch','liveMotionLabel','liveMotionState','liveMotionHint'];
   const el=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));
   if(Object.values(el).some(value=>!value))return;
   const t=(key,values)=>window.DuckI18n.t(key,values);
   let snapshot=null,config=null,failed=false,request=null,generation=0,timer=null;
   let selected=null,saving=false,message='';
+  let liveSaveFailed=false;
   let hasOpenedBinding=false,cameraAvailable=false;
   const changed=value=>!!config&&['cn','global'].includes(value)&&(config.custom_endpoint||config.cloud_region!==value);
   function render(){
     const live=snapshot?.provider==='openai-live';
     el.bindingDialog.dataset.live=String(live);
+    el.liveMotionHint.hidden=!live;
     const title=document.getElementById('bindingTitle'),intro=document.getElementById('bindingIntro');
     const label=el.openBinding.querySelector?.('[data-i18n="bindAi"]');
     if(title)title.textContent=live?'GPT-Live':t('bindingTitle');
@@ -21,14 +23,39 @@
       const zh=window.DuckI18n.language==='zh';
       const language=(settings?.active_language||settings?.language)?.toUpperCase()||'—';
       const wake=settings?.wake_phrase||(zh?'手动':'Manual');
-      el.bindingRegionChip.textContent=language;
-      el.openBinding.title='GPT-Live · '+language;
+      const off=snapshot.enabled===false&&snapshot.state==='disabled'&&!snapshot.cloud_connected;
+      const pending=saving||(!off&&snapshot.enabled===false)||snapshot.enabled===true&&snapshot.state==='disabled';
+      const unknown=failed||typeof snapshot.enabled!=='boolean';
+      const offLabel=zh?'关闭':'Off';
+      el.liveVoiceLabel.textContent=zh?'语音交互':'Voice interaction';
+      el.liveVoiceState.textContent=unknown?'—':pending?(zh?'更新中…':'Updating…'):off?offLabel:(zh?'开启':'On');
+      el.liveVoiceSwitch.disabled=unknown||pending;
+      el.liveVoiceSwitch.setAttribute('aria-checked',String(!off));
+      el.liveVoiceSwitch.setAttribute('aria-busy',String(pending));
+      const armed=settings?.motion_enabled===true;
+      el.liveMotionLabel.textContent=zh?'语音动作':'Voice movement';
+      el.liveMotionSwitch.disabled=unknown||pending||off||(!armed&&snapshot.state!=='idle');
+      el.liveMotionState.textContent=unknown?'—':armed?(zh?'开启':'On'):offLabel;
+      el.liveMotionSwitch.setAttribute('aria-checked',String(armed));
+      const example=language==='PL'||language==='AUTO'?'Kropka, wstań':'Kropka, stand up';
+      el.liveMotionHint.textContent=armed?
+        (zh?'保持周围空旷。说 “'+example+'”。关闭语音不会卸力。':'Keep the floor clear. Try “'+example+'”. Turning voice off leaves balance active.'):
+        (zh?'在待机时开启。附近的人可发出动作指令。':'Enable while idle on a clear, level floor. Anyone nearby can trigger movement. Resets when voice turns off.');
+      if(intro&&!unknown){
+        if(pending)intro.textContent=zh?'正在更新语音设置…':'Updating voice interaction…';
+        else if(off)intro.textContent=zh?'已关闭语音对话和唤醒词检测。':'Conversations and wake-word listening are off.';
+        else if(snapshot.state==='idle'&&settings?.wake_phrase&&!settings?.last_error)
+          intro.textContent=zh?'说「'+wake+'」唤醒。':'Say “'+wake+'” and wait for the quack.';
+      }
+      el.bindingRegionChip.textContent=unknown?'—':off?offLabel:language;
+      el.openBinding.title='GPT-Live · '+el.bindingRegionChip.textContent;
       el.openBinding.setAttribute('aria-label',el.openBinding.title);
       el.regionCn.disabled=el.regionGlobal.disabled=true;
-      el.regionMessage.textContent=failed?t('bindingUnavailable'):
-        [settings?.model,language,wake,snapshot.cloud_connected?
+      el.regionMessage.textContent=unknown?t('bindingUnavailable'):
+        liveSaveFailed?(zh?'无法确认更改。请检查当前状态并重试。':'Change unconfirmed. Check the switch and try again.'):
+        [settings?.model,language,off?null:wake,snapshot.cloud_connected?
           (zh?'正在向 OpenAI 发送音频':'Streaming to OpenAI'):(zh?'未发送音频':'No audio upload'),
-          settings?.last_error].filter(Boolean).join(' · ');
+          off?null:settings?.last_error].filter(Boolean).join(' · ');
       return;
     }
     el.bindingRegion.textContent=!config?t('bindingRegionUnknown'):config.custom_endpoint?t('bindingCustom'):config.cloud_region==='cn'?t('bindingCn'):config.cloud_region==='global'?t('bindingGlobal'):t('bindingNotConfigured');
@@ -75,6 +102,30 @@
       if(current===generation&&el.bindingDialog.open){if(snapshot?.provider!=='openai-live')snapshot=null;failed=true;render();}
     }finally{clearTimeout(timeout);if(current===generation)request=null;}
   }
+  async function toggleLive(motion=false){
+    const button=motion?el.liveMotionSwitch:el.liveVoiceSwitch;
+    if(snapshot?.provider!=='openai-live'||saving||button.disabled)return;
+    const enabled=motion?!snapshot.live.motion_enabled:!snapshot.enabled;
+    if(motion&&enabled&&window.DuckRemoteNotice?.allow()===false)return;
+    const path=motion?'/api/voice/live/motion':'/api/voice/live/enabled';
+    request?.abort();++generation;saving=true;liveSaveFailed=false;render();
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);
+    try{
+      const saved=await jsonResponse(await fetch(path,{
+        method:'POST',headers:{'Content-Type':'application/json','X-Device-Test':'1'},
+        body:JSON.stringify({enabled}),signal:controller.signal
+      }));
+      if(saved.enabled!==enabled)throw Error('Voice setting not saved');
+      if(motion)snapshot.live.motion_enabled=enabled;
+      else snapshot={...snapshot,enabled};
+    }catch(error){liveSaveFailed=true;}
+    finally{
+      clearTimeout(timeout);saving=false;render();
+      if(el.bindingDialog.open)await refresh();else await headerRegion();
+    }
+  }
+  el.liveVoiceSwitch.addEventListener('click',()=>toggleLive());
+  el.liveMotionSwitch.addEventListener('click',()=>toggleLive(true));
   async function select(value){
     if(snapshot?.provider==='openai-live'||saving||!changed(value)){render();return;}
     selected=value;request?.abort();++generation;saving=true;message='bindingApplying';render();
@@ -87,7 +138,7 @@
   }
   for(const [input,value] of [[el.regionCn,'cn'],[el.regionGlobal,'global']])input.addEventListener('change',()=>select(value));
   function openBinding(){
-    if(!el.bindingDialog.open){if(!saving)message='';el.bindingDialog.showModal();}
+    if(!el.bindingDialog.open){if(!saving){message='';liveSaveFailed=false;}el.bindingDialog.showModal();}
     hasOpenedBinding=true;
     render();refresh();if(!timer)timer=setInterval(refresh,3000);
   }

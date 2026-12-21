@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local Live controls for the UNO Q owner. No key or microphone switch on HTTP."""
+"""Local Live controls for the UNO Q owner. Key entry and direct session activation stay local."""
 import argparse
 import getpass
 import json

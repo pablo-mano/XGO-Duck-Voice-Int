@@ -104,6 +104,30 @@ class VoiceMotionTest(unittest.TestCase):
         manager.add_thing(DuckThing(server.server.server_port, 'test-token', session=101, clock=lambda: self.now))
         return McpServer(manager)
 
+    def test_live_preset_refuses_gamepad_and_unready_stand(self):
+        from live_motion import run_preset
+        self.c.mode = 'off'
+        self.c.feedback.enabled = False
+        self.c.twist = [0., 0., 0.]
+        self.motion_status.update(imu_ok=True, calibration={'requires_centering': False},
+                                  imu_calibration={'calibrated': True})
+        self.access.gamepad = Mock(enabled=True)
+        with self.assertRaises(ValueError):
+            run_preset(self.access, 'stand', 101, self.now)
+        self.access.gamepad = None
+        for kind in ['torque_off', 'sit', 'left_kick', 'move']:
+            with self.assertRaises(ValueError):
+                run_preset(self.access, kind, 101, self.now)
+        with self.assertRaises(ValueError):
+            run_preset(self.access, 'stand', 99, self.now)
+        self.assertEqual(self.c.mode, 'off')
+        self.assertEqual(run_preset(self.access, 'stand', 101, self.now)['status'], 'accepted')
+        self.assertEqual(self.c.mode, 'policy')
+        with self.assertRaises(ValueError):
+            run_preset(self.access, 'stand', 101, self.now)
+        self.assertFalse(self.access.pending)
+        self.assertEqual(run_preset(self.access, 'stop', 101, self.now)['status'], 'completed')
+
     def test_stand_arms_at_measured_pose_then_runs_zero_speed_balance(self):
         self.c.mode = 'shadow'
         self.c.feedback.enabled = False

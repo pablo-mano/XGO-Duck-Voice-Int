@@ -1,6 +1,6 @@
 # Multilingual voice for XGO Duck on UNO Q
 
-This experimental extension builds on [XGO Duck AI v0.3.10](https://github.com/LuwuDynamics/xgoduck_runtime_arduino/releases/tag/v0.3.10). The original XGO voice service remains the default. Opt in to use [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) for audio conversations without an XGO cloud binding. The camera and motion commands stay outside the Live session.
+This experimental extension builds on [XGO Duck AI v0.3.10](https://github.com/LuwuDynamics/xgoduck_runtime_arduino/releases/tag/v0.3.10). The original XGO voice service remains the default. Opt in to use [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) for audio conversations without an XGO cloud binding. The camera stays outside Live. Voice movement is a separate, opt-in feature.
 
 ## Pick a language
 
@@ -34,6 +34,30 @@ arduino-app-cli app start "$PWD"
 
 Enter your OpenAI project key at the hidden prompt. The helper writes `data/voice-state/openai.key` with mode 0600. This file is private but unencrypted. Keep it out of backups you share. Alternatively supply `OPENAI_API_KEY` to the **app process** and omit `--set-key`. A host SSH shell variable alone may not reach App Lab. Never enter a key in the cockpit or commit it. [Key handling guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
 
+## Pause or resume voice
+
+In the cockpit, open **GPT-Live** and use **Voice interaction**. Wait for **Off** before assuming the current conversation and wake detector have stopped. This saves XGO’s chat setting across restarts and provider changes. Turn it back on here to restore the configured language and wake mode. Enabling voice does not start a conversation. Battery alerts, manual media controls and motor controls are independent.
+
+Anyone with cockpit access on the local network can change this setting. The switch accepts only an enabled flag. It cannot set a key or start a streaming session. Keep the cockpit on a trusted network.
+
+## Voice movement
+
+This option is off by default. Support the robot during setup. Check calibration, the protective cover and battery, then put Duck on a clear level floor, away from people, pets, stairs and edges. Disable gamepad control. With GPT-Live idle, turn **Voice movement** on and accept the cockpit reminder if shown. Retry the switch after acknowledging it. Each voice process restart or switch-off of voice interaction clears movement permission. Disabling movement cancels voice control and leaves balance active.
+
+Say **Hey Ducky**, wait for the quack, and give one short command at a time. Wait for Duck to stand steady before asking for another action.
+
+| Polish | English | XGO preset |
+| --- | --- | --- |
+| Kropka, wstań | Kropka, stand up | Stand |
+| Kropka, usiądź | Kropka, sit down | Sit |
+| Kropka, podnieś przedmiot | Kropka, pick up | Pick |
+| Kropka, zrób przewrót | Kropka, roll over | Roll |
+| Kropka, kopnij lewą nogą | Kropka, kick left | Left kick |
+| Kropka, kopnij prawą nogą | Kropka, kick right | Right kick |
+| Stop | Stop | Cancel voice motion |
+
+Only Polish and English movement phrases are implemented. GPT-Live [client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client) triggers a local check of the latest short input transcript. The robot accepts a fixed preset through XGO's motion controller. No arbitrary parameters, repeated requests, queued moves, walking commands or torque release. Only an explicit stand command can initiate getting up. Acknowledgment means the controller accepted a request. Speech may be misheard, and network delays or missed delegations can prevent a command from working. Nearby people can issue commands while enabled. Keep cockpit controls within reach. Voice Stop is not an emergency stop. Support Duck before releasing torque.
+
 ## First conversation
 
 Confirm the USB microphone and speaker work in the cockpit. Stop any media tests. Open the GPT-Live panel to check voice status. On the board, in the imported directory, run
@@ -57,7 +81,7 @@ Ask a question in Polish, then a full sentence in English. The language command 
 
 - **Privacy and usage.** Wake detection works offline. Once activated, the app sends audio to OpenAI, including pauses, until stopped. The [Live WebSocket](https://developers.openai.com/api/docs/guides/voice-websockets?api=live) uses 16 kHz mono PCM16 and `store: false`. The extension does not log conversation text. The app closes after 30 seconds without transcript activity or a five-minute session limit. [Active time is billed](https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live). A new activation starts a fresh conversation.
 - **No control socket.** Check `/api/voice/status` on port 9527. Confirm `provider` is `openai-live`, voice is enabled and USB audio is ready. The controls use a private Unix socket while the voice child owns audio. A battery announcement, local duck call or cockpit audio test can end the conversation and temporarily take priority. Wait for idle and activate again.
-- **No response.** Inspect `live.last_error`, check connectivity, project access and key permissions. Failed sessions do not automatically retry. Lower the speaker volume if the duck hears itself. Check `audio_playback.aec_enabled`, especially after migrating older settings. The voice provider uses XGO's echo canceller and feeds speaker samples to the existing beak controller. It cannot arm servos. Test motion separately only after calibration.
+- **No response.** Inspect `live.last_error`, check connectivity, project access and key permissions. Failed sessions do not automatically retry. Lower the speaker volume if the duck hears itself. Check `audio_playback.aec_enabled`, especially after migrating older settings. The voice provider uses XGO's echo canceller and feeds speaker samples to the existing beak controller. With voice movement enabled, an explicit stand command can arm the servos. Test motion only after calibration.
 - **Rollback.** Stop the app, run `python3 tools/live-voice.py disable` and restart to restore XGO voice. The key file remains private on disk. For a full downgrade, restore the old app, host support, router configuration and boot default following the [deployment guide](deployment.md). Never run both apps together.
 
 ## Verification without a robot

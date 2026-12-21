@@ -43,4 +43,16 @@
 
 #bindingDialog .dialog-head{position:sticky;top:0;z-index:2;background:#0e1821}.binding-startup .startup-preview-hint{font-size:10px;color:#9db6b5}
 
-#bindingDialog[data-live=true] .binding-body>:not(#bindingIntro):not(#regionMessage){display:none}
+#bindingDialog[data-live=true] .binding-body>:not(#bindingIntro):not(#regionMessage):not(.live-switch):not(#liveMotionHint){display:none}
+
+.live-switch{display:none}
+#bindingDialog[data-live=true] .live-switch{display:flex;align-items:center;gap:12px;margin-top:10px;width:100%;min-height:58px;padding:12px 16px;background:#08151d;border:1px solid #ffffff26;border-radius:14px;text-align:left;color:#eef7f3}
+#liveVoiceLabel,#liveMotionLabel{flex:1;font-size:15px;font-weight:600}
+#liveVoiceState,#liveMotionState{font-size:13px;color:#b9ccd6}
+.live-track{width:44px;height:24px;border-radius:16px;background:#526370;flex:none}
+.live-track::after{content:"";display:block;width:18px;height:18px;margin:3px;background:white;border-radius:50%}
+.live-switch[aria-checked=true] .live-track{background:#9be6bf}
+.live-switch[aria-checked=true] .live-track::after{transform:translateX(20px);background:#10241f}
+.live-switch:focus-visible{outline:2px solid #9be6bf;outline-offset:3px}
+#bindingDialog[data-live=true] .live-switch:disabled{opacity:.62}
+#liveMotionHint{color:#becfda;font-size:12px;line-height:1.5}

@@ -25,6 +25,7 @@ from servo_feedback_log import ServoFeedbackLog
 from media_proxy import register_media
 from gamepad import register_gamepad
 from motion_access import MotionAccess
+from live_motion import run_preset
 from voice_config import VoiceConfig
 from voice_region import register_voice_region
 from voice_supervisor import VoiceSupervisor
@@ -73,6 +74,8 @@ def voice_dispatch(method, path, body):
         return {'sensor': sensor, 'front': avoidance.status()}
     if method == 'POST' and path == '/heartbeat':
         return access.heartbeat(**body)
+    if method == 'POST' and path == '/live-preset':
+        return run_preset(access, **body)
     if method == 'POST' and path == '/action':
         return access.start_action(**body)
     if method == 'POST' and path == '/speech-mouth':

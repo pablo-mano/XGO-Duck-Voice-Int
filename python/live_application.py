@@ -5,6 +5,7 @@ import json
 import time
 
 import live_voice as live
+from local_ipc import request
 from audio_devices import CaptureGain, aec_playback_transform
 from voice_application import WAKE_CUE
 from voice_config import wake_profile
@@ -116,6 +117,31 @@ class LiveApplication:
         self.active_language = self.settings["language"]
         self.task = self.loop.create_task(self.conversation(self.active_language))
         return True
+
+    @property
+    def motion_enabled(self):
+        return self.runtime.live_motion is True
+
+    async def preset(self, kind):
+        session, issued = self._duck_session, time.monotonic()
+        def submit():
+            with self.runtime.motion_lock:
+                if (not self.motion_enabled or not self.connected or self._closing or session is None
+                        or session != self._duck_session or not self.runtime.config.get()['enabled']):
+                    return "Motion disabled. Nothing was requested."
+                result = request(self.runtime.motion_port, self.runtime.token, '/live-preset',
+                                 dict(kind=kind, session=session, issued_at=issued), .6)
+                if result.get('status') == 'accepted':
+                    return "Motion request accepted. Do not claim it finished."
+                if result.get('status') == 'completed':
+                    return "Voice motion stopped. Balance may still be active."
+                return "No voice motion running."
+        try:
+            return await asyncio.to_thread(submit)
+        except ValueError:
+            return "Motion rejected. Check robot readiness and other controls."
+        except OSError:
+            return "Motion result unknown. Do not retry automatically."
 
     async def conversation(self, language):
         try:
