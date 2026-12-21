@@ -9,6 +9,28 @@
   let hasOpenedBinding=false,cameraAvailable=false;
   const changed=value=>!!config&&['cn','global'].includes(value)&&(config.custom_endpoint||config.cloud_region!==value);
   function render(){
+    const live=snapshot?.provider==='openai-live';
+    el.bindingDialog.dataset.live=String(live);
+    const title=document.getElementById('bindingTitle'),intro=document.getElementById('bindingIntro');
+    const label=el.openBinding.querySelector?.('[data-i18n="bindAi"]');
+    if(title)title.textContent=live?'GPT-Live':t('bindingTitle');
+    if(label)label.textContent=live?'GPT-Live':t('bindAi');
+    if(intro)intro.textContent=live?(failed?t('bindingUnavailable'):snapshot.message):t('bindingIntro');
+    if(live){
+      const settings=snapshot.live;
+      const zh=window.DuckI18n.language==='zh';
+      const language=(settings?.active_language||settings?.language)?.toUpperCase()||'—';
+      const wake=settings?.wake_phrase||(zh?'手动':'Manual');
+      el.bindingRegionChip.textContent=language;
+      el.openBinding.title='GPT-Live · '+language;
+      el.openBinding.setAttribute('aria-label',el.openBinding.title);
+      el.regionCn.disabled=el.regionGlobal.disabled=true;
+      el.regionMessage.textContent=failed?t('bindingUnavailable'):
+        [settings?.model,language,wake,snapshot.cloud_connected?
+          (zh?'正在向 OpenAI 发送音频':'Streaming to OpenAI'):(zh?'未发送音频':'No audio upload'),
+          settings?.last_error].filter(Boolean).join(' · ');
+      return;
+    }
     el.bindingRegion.textContent=!config?t('bindingRegionUnknown'):config.custom_endpoint?t('bindingCustom'):config.cloud_region==='cn'?t('bindingCn'):config.cloud_region==='global'?t('bindingGlobal'):t('bindingNotConfigured');
     el.bindingRegionChip.textContent=t(!config?'bindingChipNone':config.custom_endpoint?'bindingChipCustom':config.cloud_region==='cn'?'bindingChipCn':config.cloud_region==='global'?'bindingChipGlobal':'bindingChipNone');
     el.openBinding.setAttribute('aria-label',t('bindingEntryCurrent',{region:el.bindingRegion.textContent}));
@@ -50,11 +72,11 @@
       if(message==='bindingApplied'&&snapshot.cloud_connected===true&&snapshot.session_cloud_region===config.cloud_region)message='';
       render();
     }catch(error){
-      if(current===generation&&el.bindingDialog.open){snapshot=null;failed=true;render();}
+      if(current===generation&&el.bindingDialog.open){if(snapshot?.provider!=='openai-live')snapshot=null;failed=true;render();}
     }finally{clearTimeout(timeout);if(current===generation)request=null;}
   }
   async function select(value){
-    if(saving||!changed(value)){render();return;}
+    if(snapshot?.provider==='openai-live'||saving||!changed(value)){render();return;}
     selected=value;request?.abort();++generation;saving=true;message='bindingApplying';render();
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),10000);
     try{
@@ -76,10 +98,11 @@
     if(el.bindingDialog.open||saving)return;
     const current=++generation;
     try{
-      const value=await jsonResponse(await fetch('/api/voice/region',{cache:'no-store'}));
+      const [value,voice]=await Promise.all(['/api/voice/region','/api/voice/status'].map(
+        path=>fetch(path,{cache:'no-store'}).then(jsonResponse)));
       if(current!==generation||saving)return;
-      config=value;selected=config.custom_endpoint?null:config.cloud_region;
-      if(!hasOpenedBinding&&!document.hidden&&cameraAvailable&&config.configured===false)openBinding();
+      snapshot=voice;config=value;selected=config.custom_endpoint?null:config.cloud_region;
+      if(voice.provider!=='openai-live'&&!hasOpenedBinding&&!document.hidden&&cameraAvailable&&config.configured===false)openBinding();
       else render();
     }catch(error){if(current===generation)render();}
   }

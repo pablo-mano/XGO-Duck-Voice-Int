@@ -11,6 +11,7 @@ import time
 from binding_prompt import BINDING_SAMPLE_RATE, binding_pcm
 from voice_application import application_type
 from app_paths import DATA, PRIVATE, VENDOR, private_directory
+import live_voice
 from voice_config import VoiceConfig, wake_profile
 from local_ipc import JsonServer, request
 from audio_devices import CaptureGain, Volume, device_identity, prepare_capture, prepare_portaudio, select_audio, usb_audio_cards
@@ -27,7 +28,13 @@ class Runtime:
     def __init__(self, token, motion_port, config=None, onboarding=None):
         self.token, self.motion_port = token, motion_port
         self.config = config or VoiceConfig()
-        self.onboarding = onboarding or Onboarding(self.config)
+        # Provider selection is local and takes effect on voice process startup.
+        # A broken opt-in file must never silently route audio to another cloud.
+        try:
+            self.live = live_voice.read_settings()
+        except (ValueError, OSError):
+            self.live = {}
+        self.onboarding = onboarding or Onboarding(self.config, local_only=self.live is not None)
         self.volume = Volume(self.config)
         self.mouth_sender = MouthSender(os.environ.get('DUCK_MOUTH_SOCKET', str(PRIVATE / 'mouth.sock')), token)
         self.mouth = SpeechMouthPublisher(self.mouth_sender.send)
@@ -60,7 +67,13 @@ class Runtime:
         if not isinstance(playback, dict):
             playback = {}
         with self.info_lock:
-            return dict(self.info, pid=os.getpid(), enabled=self.config.get()['enabled'],
+            return dict(self.info, provider='openai-live' if self.live is not None else 'xgo',
+                        live=dict(self.live, model=live_voice.MODEL,
+                                  last_error=getattr(self.app, 'last_error', None),
+                                  active_language=getattr(self.app, 'active_language', None),
+                                  wake_phrase=(live_voice.WAKE[self.live['wake']]
+                                               if self.config.get()['enable_wakeword'] else None)) if self.live else None,
+                        pid=os.getpid(), enabled=self.config.get()['enabled'],
                         volume=self.config.get()['volume'], media_busy=bool(self.gate and self.gate.busy()),
                         input_auto_gain=self.config.get().get('input_auto_gain'),
                         input_gain_db=self.config.get()['input_gain_db'],
@@ -74,10 +87,15 @@ class Runtime:
                         microphone=self.capture_channels.status(),
                         wake_capture=dict(getattr(getattr(self.app, 'wakeword', None), '_capture_stats', {})),
                         device_id=os.environ.get('DUCK_DEVICE_ID', ''), audio_ready=self.audio_ready,
-                        cloud_connected=bool(getattr(getattr(self.app, 'protocol', None), '_mqtt_connected', False)),
+                        cloud_connected=self.connected(),
                         session_cloud_region=(self.session_settings[0].get('cloud_region')
                                               if self.app is not None and self.session_settings else None),
                         onboarding=self.onboarding.snapshot())
+
+    def connected(self):
+        if self.live is not None:
+            return bool(getattr(self.app, 'connected', False))
+        return bool(getattr(getattr(self.app, 'protocol', None), '_mqtt_connected', False))
 
     async def play_connection_sound(self, event, kind, gain):
         if self.gate is None or self.gate.busy() or self.stop.is_set():
@@ -187,13 +205,16 @@ class Runtime:
         else:
             from no_audio import NoAudio
             audio_options['audio_factory'] = NoAudio
+        self.capture_channels = CaptureChannels(channels, cfg['input_channel_mode'])
+        if self.live:
+            from live_application import LiveApplication
+            return LiveApplication(self, cfg, input_index, output_index, channels)
         from application import Application
         from duck_thing import DuckThing
         from voice_media import vision_type
         DuckApplication = application_type(Application, self)
         USBVision = vision_type()
         (private_directory() / 'language.ini').write_text(cfg['language'])
-        self.capture_channels = CaptureChannels(channels, cfg['input_channel_mode'])
         wake_phrase, wakeword = wake_profile(cfg)
         app = DuckApplication(dict(ota_url=ota_url(cfg), enable_wakeword=cfg['enable_wakeword'] and self.audio_ready,
             enable_aec=cfg['enable_aec'], enable_camera=cfg['enable_camera'], enable_robot=True,
@@ -226,11 +247,11 @@ class Runtime:
 
     async def chat_session(self, cfg):
         url = ota_url(cfg)
-        if ota_url(self.config.get()) != url or not self.onboarding.ready_for(url):
+        if self.live is None and (ota_url(self.config.get()) != url or not self.onboarding.ready_for(url)):
             return
         app = None
         try:
-            self.update(state='connecting', message='Opening USB audio and connecting AI Chat Pro.')
+            self.update(state='connecting', message='Opening USB audio.')
             cards = usb_audio_cards()
             before = ([(c['key'], c['card']) for c in cards], self.bench.camera_path())
             self.audio_ready = any(c['input'] for c in cards) and any(c['output'] for c in cards)
@@ -240,17 +261,23 @@ class Runtime:
                     select_audio(cards, 'output', cfg['output_device'])
                 except ValueError:
                     self.audio_ready = False  # A removed selected device must not take MCP down.
+            if self.live and not self.audio_ready:
+                self.update(state='waiting_audio', message='Connect a USB microphone and speaker.')
+                return
             app = self.build_application(cards, cfg)
             self.app = app
             if not await app.start():
                 self.update(state='unconfigured', message='Check device binding and server credentials in App logs.')
                 return
-            if app.bound is not True:
+            if self.live is None and app.bound is not True:
                 self.update(state='awaiting_binding', message='Waiting for account binding.', bound=app.bound)
                 return
-            self.update(state='idle' if self.audio_ready else 'waiting_audio',
-                message='Listening for the wake word.' if self.audio_ready else
-                        'MCP service running; waiting for USB microphone and speaker.', bound=app.bound)
+            if self.live:
+                self.update(state='idle', message='GPT-Live ready.', bound=None)
+            else:
+                self.update(state='idle' if self.audio_ready else 'waiting_audio',
+                    message='Listening for the wake word.' if self.audio_ready else
+                            'MCP service running; waiting for USB microphone and speaker.', bound=app.bound)
             while True:
                 await asyncio.sleep(2)
                 if before != ([(c['key'], c['card']) for c in usb_audio_cards()], self.bench.camera_path()):
@@ -279,6 +306,8 @@ class Runtime:
         if method == 'POST' and path == '/config':
             return self.config.update(body)
         if method == 'POST' and path == '/region':
+            if self.live is not None:
+                raise ValueError('Disable GPT-Live locally before switching XGO regions.')
             if not isinstance(body, dict) or set(body) != {'cloud_region'}:
                 raise ValueError('Select cn or global.')
             return self.config.select_region(body['cloud_region'])
@@ -291,7 +320,7 @@ class Runtime:
             if self.gate.busy():
                 raise ValueError('Audio is busy. Stop playback or recording first.')
             app = self.app
-            if app is not None and self.audio_ready:
+            if self.live is None and app is not None and self.audio_ready:
                 return app.duck_sounds.call(kind)
             self.bench.audio_start('playing', source=f'duck-{kind}')
             return {'ok': True}
@@ -338,10 +367,9 @@ class Runtime:
                             except Exception as exc:
                                 print(f'[voice] Live AEC toggle failed: {exc}', flush=True)
                 setup = self.onboarding.snapshot()
-                cloud_ready = self.onboarding.ready_for(ota_url(cfg))
-                cloud_connected = bool(cloud_ready and self.app is not None and self.app.bound is True
-                    and getattr(getattr(self.app, 'protocol', None), '_mqtt_connected', False))
-                if cfg['enabled']:
+                cloud_ready = bool(self.live) if self.live is not None else self.onboarding.ready_for(ota_url(cfg))
+                cloud_connected = bool(cloud_ready and getattr(self.app, 'bound', None) is True and self.connected())
+                if cfg['enabled'] and self.live is None:
                     binding_required = setup['state'] == 'awaiting_binding' and setup.get('cached') is False
                     self.connection_sounds.poll(setup.get('wifi_connected'), cloud_connected,
                                                 binding_required=binding_required)
@@ -353,6 +381,8 @@ class Runtime:
                     self.session = asyncio.create_task(self.chat_session(cfg))
                 if not cfg['enabled']:
                     self.update(state='disabled', message='Chat disabled; original web media remains available.')
+                elif self.live == {}:
+                    self.update(state='unconfigured', message='Invalid GPT-Live settings. Run live-voice.py enable.')
                 elif not cloud_ready:
                     setup = self.onboarding.snapshot()
                     self.update(state=setup['state'], bound=self.onboarding.bound,

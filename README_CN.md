@@ -1,5 +1,7 @@
 # XGO Duck AI
 
+**分支功能 · [GPT-Live 多语言语音](docs/multilingual-live.md)** — 默认波兰语，可选其他十种语言，也可以自动切换。请按链接中的说明从源码构建。下方官方安装包使用原版语音。
+
 [English](README.md) · 简体中文 · [XGO Duck 官方 Wiki](https://wiki.xgorobot.com/kb/the-xgo-series-robot/models/duck) · [常见问题](https://wiki.xgorobot.com/xgo/kb/xgo-duck/duck-troubleshooting) · [更新记录](docs/CHANGELOG.md)
 
 在 Arduino UNO Q 上运行小鸭的语音聊天、运动控制、USB 音视频和 ToF 测距。日常操作使用浏览器，不需要给小鸭连接屏幕。

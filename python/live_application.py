@@ -1,0 +1,209 @@
+"""Adapter between the existing XGO voice child and an opt-in GPT-Live session."""
+import asyncio
+import contextlib
+import json
+import time
+
+import live_voice as live
+from audio_devices import CaptureGain, aec_playback_transform
+from voice_application import WAKE_CUE
+from voice_config import wake_profile
+
+
+class PCMEncoder:
+    """The codec already performs channel selection, echo cancellation and gain."""
+    @staticmethod
+    def encode(pcm, frames):
+        if len(pcm) != frames * 2:
+            raise ValueError("Expected mono PCM16")
+        return pcm
+
+
+class LiveApplication:
+    def __init__(self, runtime, cfg, input_device, output_device, channels):
+        from audio_codec import AudioCodec
+
+        self.runtime = runtime
+        self.settings = runtime.live
+        self.wake_enabled = cfg["enable_wakeword"]
+        self.loop = asyncio.get_running_loop()
+        self.connected = self._closing = False
+        self.task = self.server = self.wakeword = self._duck_session = None
+        self.queue = None
+        self.last_error = self.active_language = None
+        self.mouth = runtime.mouth if cfg["tts_mouth_enabled"] else None
+        self.audio = audio = AudioCodec(
+            input_device=input_device, output_device=output_device, input_channels=channels,
+            input_rate=16000, output_rate=16000, frame_ms=20,
+            input_latency=.16, output_latency=.18, aec_ref_delay_ms=260,
+        )
+        # Only this codec instance bypasses Opus. Keep the vendor sources intact.
+        audio.opus_encoder = PCMEncoder()
+        audio.input_downmix = runtime.capture_channels.pcm
+        audio.input_transform = CaptureGain(cfg["input_gain_db"]).pcm
+        audio.on_audio_frame = self.capture
+        audio.on_output_stall = runtime._on_output_stall
+        self.apply_aec_enabled(cfg["enable_aec"])
+        audio.output_transform = aec_playback_transform(
+            runtime.volume, cfg["aec_output_headroom_db"],
+            lambda: audio.aec_enabled and self.connected, knee_volume=30,
+        )
+        if self.mouth:
+            audio.output_observer = self.mouth.observe
+            audio.output_reset_observer = self.mouth.stop
+
+    def apply_aec_enabled(self, enabled):
+        self.audio.aec_enabled = self.aec_enabled = bool(enabled and self.audio.aec.available)
+
+    async def start(self):
+        self.audio.start()
+        if self.wake_enabled and self.settings["wake"] != "manual":
+            from apps.ai.wakeword_manager import WakeWordManager
+
+            region = "global" if self.settings["wake"] == "hey-ducky" else "cn"
+            _, profile = wake_profile({"cloud_region": region})
+            self.wakeword = WakeWordManager(
+                on_wakeup=lambda: self.loop.call_soon_threadsafe(self.activate),
+                shared_input=True, backend="auto", **{k: profile[k] for k in (
+                    "model_path", "input_scale", "threshold", "stride_duration", "cooldown_sec")},
+            )
+            self.audio.open_input()
+            if self.audio.input_stream is None:
+                raise OSError("Microphone unavailable")
+            self.listen()
+        self.server = await asyncio.start_unix_server(self.control, path=str(live.SOCKET), limit=512)
+        return True
+
+    def listen(self):
+        if self.wakeword:
+            self.audio.on_idle_audio = self.wakeword.feed_pcm
+            if not self.wakeword.start():
+                raise RuntimeError("Wake model unavailable")
+
+    async def control(self, reader, writer):
+        try:
+            async with asyncio.timeout(2):
+                request = json.loads(await reader.readline())
+                action = request["command"]
+                if action == "start":
+                    if not self.activate():
+                        raise ValueError("Busy")
+                elif action == "stop":
+                    await self.stop()
+                elif action == "language":
+                    updated = live.validate(dict(self.settings, language=request["code"]))
+                    if live.read_settings() != self.settings:
+                        raise ValueError("Restart after changing the provider")
+                    live.write_private(live.SETTINGS, json.dumps(updated))
+                    self.settings.update(updated)
+                elif action != "status":
+                    raise ValueError("Unknown command")
+                result = dict(state=self.runtime.status()["state"], **self.settings,
+                              connected=self.connected, active_language=self.active_language, last_error=self.last_error)
+        except (OSError, ValueError, KeyError, TypeError, TimeoutError):
+            result = {"error": "Request failed. Check status, settings and app restart."}
+        try:
+            writer.write(json.dumps(result).encode() + b"\n")
+            await writer.drain()
+        finally:
+            writer.close()
+
+    def activate(self):
+        if self._closing or self.task is not None or self.runtime.gate.busy():
+            return False
+        self.last_error = None
+        self.runtime.update(state="connecting", message="Opening GPT-Live.")
+        self.active_language = self.settings["language"]
+        self.task = self.loop.create_task(self.conversation(self.active_language))
+        return True
+
+    async def conversation(self, language):
+        try:
+            self.audio.on_idle_audio = None
+            if self.wakeword:
+                await asyncio.to_thread(self.wakeword.stop)
+            await live.converse(language, self)
+        except Exception as exc:  # noqa: BLE001 - isolate provider failures from the robot
+            # Neither upstream messages nor credentials belong in cockpit logs.
+            self.last_error = type(exc).__name__
+        finally:
+            self.end()
+            self.task = self.active_language = None
+            if not self._closing:
+                if self.wakeword:
+                    self.listen()
+                else:
+                    self.audio.close_input()
+                self.runtime.update(state="idle", message=(
+                    "GPT-Live unavailable. Check key, network and audio." if self.last_error
+                    else "GPT-Live ready."))
+
+    async def begin(self):
+        self.audio.open_input()
+        if self.audio.input_stream is None:
+            raise OSError("Microphone unavailable")
+        self._duck_session = time.monotonic_ns()
+        self.audio.play_wav(str(WAKE_CUE))
+        async with asyncio.timeout(3):
+            while not self.audio.is_playback_idle():
+                await asyncio.sleep(.02)
+        self.queue = asyncio.Queue(maxsize=15)
+        self.connected = True
+        self.audio.set_capture_enabled(True, after_playback=time.monotonic())
+        self.runtime.update(state="listening", message="Audio is streaming to OpenAI.")
+
+    def capture(self, pcm):
+        queue = self.queue
+        if queue is not None:
+            self.loop.call_soon_threadsafe(self.enqueue, queue, pcm)
+
+    def enqueue(self, queue, pcm):
+        if queue is not self.queue:
+            return
+        if queue.full():
+            queue.get_nowait()
+        queue.put_nowait(pcm)
+
+    async def read(self):
+        return await asyncio.wait_for(self.queue.get(), 3)
+
+    def play(self, pcm):
+        if not self.connected:
+            return
+        # The vendor cue queue masks jaw activity. Stream speech through the same
+        # DAC buffer as decoded speech to retain volume, AEC and beak timestamps.
+        if self.mouth and self.mouth.context is None:
+            self.mouth.begin(self._duck_session)
+        with self.audio._play_pcm_lock:
+            if len(self.audio._play_pcm_buf) + len(pcm) > 32000:
+                raise BufferError("Speaker fell behind")
+            self.audio._play_pcm_buf += pcm
+
+    def end(self):
+        if self.connected or self._duck_session is not None:
+            self.connected = False
+            self.queue = self._duck_session = None
+            self.audio.set_capture_enabled(False)
+            self.audio.clear_play_queue(reset_aec=False)
+
+    async def stop(self):
+        task = self.task
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+            if self.task is task:  # Cancellation before the coroutine's first instruction.
+                self.task = self.active_language = None
+                self.runtime.update(state="idle", message="GPT-Live ready.")
+
+    async def shutdown(self):
+        self._closing = True
+        if self.server:
+            self.server.close()
+            await self.server.wait_closed()
+        try:
+            await self.stop()
+        finally:
+            await asyncio.to_thread(self.audio.close)
+            if self.wakeword:
+                await asyncio.to_thread(self.wakeword.cleanup)

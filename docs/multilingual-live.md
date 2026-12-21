@@ -1,0 +1,65 @@
+# Multilingual voice for XGO Duck on UNO Q
+
+This experimental extension builds on [XGO Duck AI v0.3.10](https://github.com/LuwuDynamics/xgoduck_runtime_arduino/releases/tag/v0.3.10). The original XGO voice service remains the default. Opt in to use [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) for audio conversations without an XGO cloud binding. The camera and motion commands stay outside the Live session.
+
+## Pick a language
+
+| Mode | Behaviour |
+| --- | --- |
+| `pl` (default) | Speak Polish, including after an English wake phrase or product name. |
+| `auto` | Follow the last clear sentence, switching as the speaker does. Use Polish when uncertain. |
+| Other presets | `en` English, `de` German, `fr` French, `es` Spanish, `it` Italian, `pt` Portuguese, `nl` Dutch, `uk` Ukrainian, `zh` Mandarin, `ja` Japanese. |
+
+These are conversation instructions. Accent and language switching depend on the model. The cockpit and prerecorded battery alerts keep XGO's own language settings. Wake detection runs locally and independently. Choose `hey-ducky` (default), `xiaoya` (小鸭小鸭) or `manual`. If the existing XGO wake-word switch is disabled, only manual activation works. There is no Polish wake detector in this build.
+
+## Build and install
+
+Use the source on this branch. The release links in the upstream README and the existing ZIP under `packages/` contain stock XGO software. From a computer with Git and Python 3.11 or newer, run
+
+```sh
+git clone --branch codex/multilingual-live --single-branch https://github.com/pablo-mano/xgoduck_runtime_arduino.git
+cd xgoduck_runtime_arduino
+python3 tools/package-ai-app.py --output dist/xgo-live-0.3.10.zip
+```
+
+1. Import the generated ZIP as a **separate** Arduino App Lab app. Keep it stopped. The ZIP is a source package. The board needs internet access to prepare its dependencies, including `websockets`.
+2. For an existing robot, support the duck, turn servo torque off and stop the old app. Save the old default app, its directory, calibration, controller settings and any customized host helpers. Follow the [v0.3.10 upgrade instructions](../README.md#4-configure-the-board-and-start-the-app). Only migrate this robot's persistent data with the correct ownership. Exclude caches, sockets and generated native files. Keep the old app for rollback.
+3. From the new app directory over Wi-Fi SSH as `arduino`, configure the new app before first start. The support installer changes the boot default and host services. App startup builds and uploads the matching STM32 sketch. Do not overlay these files onto an older installation.
+
+```sh
+bash tools/install-ai-support.sh && sudo bash tools/router-2m.sh
+python3 tools/live-voice.py enable --language pl --wake manual --set-key
+arduino-app-cli app start "$PWD"
+```
+
+Enter your OpenAI project key at the hidden prompt. The helper writes `data/voice-state/openai.key` with mode 0600. This file is private but unencrypted. Keep it out of backups you share. Alternatively supply `OPENAI_API_KEY` to the **app process** and omit `--set-key`. A host SSH shell variable alone may not reach App Lab. Never enter a key in the cockpit or commit it. [Key handling guidance](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
+
+## First conversation
+
+Confirm the USB microphone and speaker work in the cockpit. Stop any media tests. Open the GPT-Live panel to check voice status. On the board, in the imported directory, run
+
+```sh
+python3 tools/live-voice.py status
+python3 tools/live-voice.py start
+```
+
+Wait for the quack. Try **„Opowiedz mi krótką historię o kaczce z Łodzi.”** Then interrupt with **„Poczekaj, jednak ze Szczecina!”** To try automatic switching, run
+
+```sh
+python3 tools/live-voice.py stop
+python3 tools/live-voice.py language auto
+python3 tools/live-voice.py start
+```
+
+Ask a question in Polish, then a full sentence in English. The language command saves the setting for the next conversation. To go hands-free, stop the app, run `python3 tools/live-voice.py enable --language auto --wake hey-ducky`, then start the app again. Say “Hey Ducky” and wait for the quack. The existing key stays in place.
+
+## Limits and troubleshooting
+
+- **Privacy and usage.** Wake detection works offline. Once activated, the app sends audio to OpenAI, including pauses, until stopped. The [Live WebSocket](https://developers.openai.com/api/docs/guides/voice-websockets?api=live) uses 16 kHz mono PCM16 and `store: false`. The extension does not log conversation text. The app closes after 30 seconds without transcript activity or a five-minute session limit. [Active time is billed](https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live). A new activation starts a fresh conversation.
+- **No control socket.** Check `/api/voice/status` on port 9527. Confirm `provider` is `openai-live`, voice is enabled and USB audio is ready. The controls use a private Unix socket while the voice child owns audio. A battery announcement, local duck call or cockpit audio test can end the conversation and temporarily take priority. Wait for idle and activate again.
+- **No response.** Inspect `live.last_error`, check connectivity, project access and key permissions. Failed sessions do not automatically retry. Lower the speaker volume if the duck hears itself. Check `audio_playback.aec_enabled`, especially after migrating older settings. The voice provider uses XGO's echo canceller and feeds speaker samples to the existing beak controller. It cannot arm servos. Test motion separately only after calibration.
+- **Rollback.** Stop the app, run `python3 tools/live-voice.py disable` and restart to restore XGO voice. The key file remains private on disk. For a full downgrade, restore the old app, host support, router configuration and boot default following the [deployment guide](deployment.md). Never run both apps together.
+
+## Verification without a robot
+
+With the project Python dependencies installed, run `python3 -m unittest discover -s tests -p test_live_voice.py` and `node tools/test-mobile-binding.js`. The integration tests use a loopback WebSocket and simulated sound devices. No OpenAI key is required. These tests do not establish real-world latency, pronunciation or echo suppression.

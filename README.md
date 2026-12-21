@@ -1,5 +1,7 @@
 # XGO Duck AI
 
+**Fork feature · [Multilingual GPT-Live voice](docs/multilingual-live.md)** — Polish by default, 10 other languages and automatic switching. Use the linked source build instructions. The upstream downloads below contain stock XGO voice.
+
 English · [简体中文](README_CN.md) · [XGO Duck Wiki](https://wiki.xgorobot.com/kb/the-xgo-series-robot/models/duck) · [FAQ](https://wiki.xgorobot.com/kb/the-xgo-series-robot/duck-troubleshooting?model=duck) · [Changelog](docs/CHANGELOG.md)
 
 Voice chat, motion control, USB audio/video and ToF ranging for XGO Duck on Arduino UNO Q. Use a browser for everyday operation; Duck does not need a display.

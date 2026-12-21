@@ -172,7 +172,8 @@ class CloudProbe:
 
 
 class Onboarding:
-    def __init__(self, config, hardware=None, probe=None, state_dir=PRIVATE, clock=time.monotonic):
+    def __init__(self, config, hardware=None, probe=None, state_dir=PRIVATE, clock=time.monotonic, *, local_only=False):
+        self.local_only = local_only
         self.config = config
         self.hardware = hardware or HardwareClient()
         self.probe = probe or CloudProbe(self.hardware, clock=clock)
@@ -263,6 +264,10 @@ class Onboarding:
         except (OSError, ValueError, httpx.HTTPError):
             self.info.update(wifi_connected=None, ipv4=None, advertising=False,
                              hardware_error='Hardware support unavailable; run install-ai-support.sh.')
+        if self.local_only:
+            # Retain the LAN status and IP display without vendor activation or MQTT.
+            self.info['state'] = 'local'
+            return
         cfg, now = self.config.get(), self.clock()
         url = ota_url(cfg)
         self.info.update(cloud_region=cfg.get('cloud_region'), cloud_configured=bool(url))

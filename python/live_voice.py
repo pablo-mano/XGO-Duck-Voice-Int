@@ -1,0 +1,178 @@
+"""GPT-Live wire protocol and non-secret settings. No dependency on robot hardware."""
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+from app_paths import PRIVATE
+
+MODEL = "gpt-live-1.2"
+URL = "wss://api.openai.com/v1/live/sessions"
+LANGUAGES = {
+    "auto": "Automatic", "pl": "Polish", "en": "English", "de": "German",
+    "fr": "French", "es": "Spanish", "it": "Italian", "pt": "Portuguese",
+    "uk": "Ukrainian", "nl": "Dutch", "zh": "Mandarin Chinese", "ja": "Japanese",
+}
+WAKE = {"hey-ducky": "Hey Ducky", "xiaoya": "小鸭小鸭", "manual": None}
+SETTINGS = PRIVATE / "live.json"
+KEY = PRIVATE / "openai.key"
+SOCKET = PRIVATE / "live.sock"
+
+
+def validate(settings):
+    if (not isinstance(settings, dict) or set(settings) != {"language", "wake"}
+            or not isinstance(settings["language"], str) or settings["language"] not in LANGUAGES
+            or not isinstance(settings["wake"], str) or settings["wake"] not in WAKE):
+        raise ValueError("Invalid Live settings. Run tools/live-voice.py enable again.")
+    return settings
+
+
+def read_settings():
+    try:
+        return validate(json.loads(SETTINGS.read_text()))
+    except FileNotFoundError:
+        return None
+
+
+def write_private(path, value):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        temp = Path(f.name)
+        try:
+            f.write(value)
+            f.flush()
+            os.replace(temp, path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def api_key():
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        if KEY.is_symlink() or KEY.stat().st_mode & 0o077:
+            raise ValueError("The key file must be private.")
+        key = KEY.read_text().strip()
+    if not key or not key.isascii() or not key.isprintable() or " " in key:
+        raise ValueError("Invalid OpenAI key.")
+    return key
+
+
+def start_event(language):
+    name = LANGUAGES[language]
+    if language == "auto":
+        rule = ("Reply in the language of the user's last clear sentence. Switch when they "
+                "switch languages. Ignore isolated names, noise and the wake phrase. "
+                "If their language is unclear, use Polish.")
+    elif language == "pl":
+        rule = ("Zawsze odpowiadaj po polsku. Mów naturalnie, ciepło i z humorem. "
+                "Angielskie nazwy i słowo wybudzające nie zmieniają języka rozmowy.")
+    else:
+        rule = f"Always speak {name}, even after a foreign name or a wake phrase in another language."
+    return {"type": "session.start", "event_id": "duck_start", "session": {
+        "model": MODEL, "store": False, "speech_eagerness": "medium",
+        "instructions": (
+            "You are Kropka, a friendly little robot duck. Be playful and concise, usually "
+            "one or two sentences. Wait for the human to speak. Ask for clarification when "
+            "uncertain. You have no tools, camera or motor controls. Never claim to have "
+            "performed actions. " + rule
+        ),
+        "audio": {"format": {"type": "audio/pcm", "rate": 16000}, "output": {"voice": "marin"}},
+        "delegation": {"type": "client"},
+    }}
+
+
+async def converse(language, audio, *, idle=30, limit=300):
+    """Open exactly one billable session. Never reconnect without another activation."""
+    from websockets.asyncio.client import connect
+    async with connect(URL, additional_headers={"Authorization": "Bearer " + api_key()},
+                       compression=None, proxy=None, open_timeout=8, close_timeout=.25,
+                       max_size=1024 * 1024, max_queue=8) as ws:
+        return await stream(ws, language, audio, idle, limit)
+
+
+async def stream(ws, language, audio, idle, limit):
+    async def send(event):
+        await ws.send(json.dumps(event))
+
+    async def upload():
+        while True:
+            block = await audio.read()
+            await send({"type": "session.input_audio.append",
+                        "audio": base64.b64encode(block).decode("ascii")})
+
+    last_activity = time.monotonic()
+
+    async def receive():
+        nonlocal last_activity
+        while True:
+            event = json.loads(await ws.recv())
+            kind = event["type"]
+            if kind == "session.closed":
+                return event.get("usage")
+            if kind == "error":
+                raise RuntimeError("Live session error")
+            if kind == "session.output_audio.delta":
+                pcm = base64.b64decode(event["delta"], validate=True)
+                if len(pcm) % 2:
+                    raise ValueError("Incomplete PCM sample")
+                if pcm:
+                    audio.play(pcm)
+            elif kind in ("session.input_transcript.delta", "session.output_transcript.delta"):
+                # Audio can be continuous silence. Never retain the transcript.
+                if event.get("delta", "").strip():
+                    last_activity = time.monotonic()
+            elif kind == "session.delegation.created":
+                await send({"type": "session.commentary.append",
+                            "delegation_id": event["delegation"]["id"],
+                            "content": "This duck has no external tools. No action was taken."})
+
+    async def timeout():
+        while True:
+            left = last_activity + idle - time.monotonic()
+            if left <= 0:
+                return
+            await asyncio.sleep(left)
+
+    await send(start_event(language))
+    async with asyncio.timeout(10):
+        if json.loads(await ws.recv())["type"] != "session.started":
+            raise RuntimeError("Live session rejected")
+    timer = asyncio.timeout(limit)
+    tasks = []
+    closed = False
+    usage = None
+    try:
+        async with timer:
+            await audio.begin()
+            last_activity = time.monotonic()
+            receiver = asyncio.create_task(receive())
+            tasks = [receiver, asyncio.create_task(upload()), asyncio.create_task(timeout())]
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if receiver in done:
+                usage = receiver.result()
+                closed = True
+            for task in done:
+                task.result()
+    except TimeoutError:
+        if not timer.expired():
+            raise
+    finally:
+        audio.end()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        # A web recording or battery alert may already be waiting for ALSA.
+        if not closed:
+            with contextlib.suppress(Exception):
+                async with asyncio.timeout(.35):
+                    await send({"type": "session.close"})
+                    while True:
+                        final = json.loads(await ws.recv())
+                        if final["type"] == "session.closed":
+                            usage = final.get("usage")
+                            break
+    return usage
